@@ -75,7 +75,11 @@ public class NoteController {
             @AuthenticationPrincipal AuthUser authUser,
             @PathVariable("noteId") Long noteId,
             @RequestParam(name = "version") int version) {
-        return ApiResponse.ok(noteService.delete(currentUserId(authUser), noteId, version));
+        Long userId = currentUserId(authUser);
+        if (version < 1) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID);
+        }
+        return ApiResponse.ok(noteService.delete(userId, noteId, version));
     }
 
     private static Long currentUserId(AuthUser authUser) {

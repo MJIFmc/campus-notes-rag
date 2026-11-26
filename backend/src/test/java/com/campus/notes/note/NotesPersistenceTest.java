@@ -7,6 +7,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.campus.notes.folder.Folder;
 import com.campus.notes.folder.FolderMapper;
+import com.campus.notes.note.dto.NoteListResponse;
+import com.campus.notes.note.dto.NoteSummaryResponse;
 import com.campus.notes.tag.Tag;
 import com.campus.notes.tag.TagMapper;
 import com.campus.notes.user.User;
@@ -30,6 +32,7 @@ class NotesPersistenceTest {
     @Autowired TagMapper tagMapper;
     @Autowired NoteMapper noteMapper;
     @Autowired NoteTagMapper noteTagMapper;
+    @Autowired NoteService noteService;
 
     @Test
     void schemaAndMappersWork() {
@@ -64,6 +67,19 @@ class NotesPersistenceTest {
         assertThat(page.getRecords()).hasSize(2);
         assertThat(page.getRecords()).extracting(Note::getTitle)
                 .containsExactly("newest", "middle");
+    }
+
+    @Test
+    void listBreaksUpdatedAtTiesByNoteIdDesc() {
+        User user = createUser();
+        Note first = createNote(user, null, "tie-first", BASE_TIME, false);
+        Note second = createNote(user, null, "tie-second", BASE_TIME, false);
+
+        NoteListResponse response = noteService.list(user.getUserId(), null, null, 1, 20);
+
+        assertThat(response.items())
+                .extracting(NoteSummaryResponse::noteId)
+                .containsExactly(second.getNoteId(), first.getNoteId());
     }
 
     @Test

@@ -196,7 +196,8 @@ public class NoteService {
                     .or()
                     .like(Note::getContentMd, normalizedKeyword));
         }
-        query.orderByDesc(Note::getUpdatedAt);
+        query.orderByDesc(Note::getUpdatedAt)
+                .orderByDesc(Note::getNoteId);
 
         Page<Note> result = noteMapper.selectPage(new Page<>(page, pageSize), query);
         List<NoteSummaryResponse> items = result.getRecords().stream()

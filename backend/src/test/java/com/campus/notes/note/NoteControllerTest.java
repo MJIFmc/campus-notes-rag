@@ -169,6 +169,23 @@ class NoteControllerTest {
     }
 
     @Test
+    void deleteWithVersionBelowOneReturns400WithoutCallingService() throws Exception {
+        mockMvc.perform(delete("/api/notes/7")
+                        .with(authentication(authentication))
+                        .param("version", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+
+        mockMvc.perform(delete("/api/notes/7")
+                        .with(authentication(authentication))
+                        .param("version", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+
+        verifyNoInteractions(noteService);
+    }
+
+    @Test
     void deleteReturns200WithDeletedTrue() throws Exception {
         when(noteService.delete(9L, 7L, 2)).thenReturn(new NoteDeleteResponse(true));
 

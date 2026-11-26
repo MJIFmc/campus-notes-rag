@@ -486,6 +486,28 @@ class NoteServiceTest {
 
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
+    void listOrdersByUpdatedAtThenNoteIdDescToBreakTies() {
+        Page<Note> page = new Page<>(1, 20);
+        page.setTotal(0);
+        page.setRecords(List.of());
+        when(noteMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        noteService.list(USER_ID, null, null, 1, 20);
+
+        ArgumentCaptor<LambdaQueryWrapper<Note>> wrapperCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(noteMapper).selectPage(any(Page.class), wrapperCaptor.capture());
+        String sql = wrapperCaptor.getValue().getSqlSegment();
+        assertThat(sql)
+                .contains("updated_at DESC")
+                .contains("note_id DESC");
+        assertThat(sql.indexOf("updated_at DESC"))
+                .as("updated_at must be the primary sort key")
+                .isLessThan(sql.indexOf("note_id DESC"));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
     void listWithoutFiltersReturnsAllOwnNotes() {
         Page<Note> page = new Page<>(1, 20);
         page.setTotal(1);
