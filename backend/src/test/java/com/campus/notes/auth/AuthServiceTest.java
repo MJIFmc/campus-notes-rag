@@ -138,6 +138,31 @@ class AuthServiceTest {
     }
 
     @Test
+    void loginRejectsPasswordOverBcryptByteLimit() {
+        when(userMapper.selectOne(any())).thenReturn(existingUser());
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "密".repeat(25))))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
+
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(jwtService, never()).generate(any(User.class));
+    }
+
+    @Test
+    void loginMapsEncoderIllegalArgumentExceptionToAuthFailed() {
+        when(userMapper.selectOne(any())).thenReturn(existingUser());
+        when(passwordEncoder.matches(anyString(), anyString()))
+                .thenThrow(new IllegalArgumentException("password exceeds 72 bytes"));
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "password123")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
+
+        verify(jwtService, never()).generate(any(User.class));
+    }
+
+    @Test
     void meReturnsUser() {
         when(userMapper.selectById(9L)).thenReturn(existingUser());
 

@@ -58,7 +58,7 @@ public class AuthService {
         String username = trimUsername(request.username());
         User user = userMapper.selectOne(
                 Wrappers.<User>lambdaQuery().eq(User::getUsername, username));
-        if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (user == null || !passwordMatches(request.password(), user.getPasswordHash())) {
             throw new BusinessException(ErrorCode.AUTH_FAILED);
         }
         JwtToken token = jwtService.generate(user);
@@ -72,6 +72,18 @@ public class AuthService {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
         return new UserResponse(user.getUserId(), user.getUsername(), user.getRole());
+    }
+
+    private boolean passwordMatches(String rawPassword, String passwordHash) {
+        if (rawPassword == null
+                || rawPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+            return false;
+        }
+        try {
+            return passwordEncoder.matches(rawPassword, passwordHash);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static String trimUsername(String username) {
