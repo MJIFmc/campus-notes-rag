@@ -1,0 +1,163 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { defineComponent, h, nextTick } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import NotesView from '@/views/NotesView.vue'
+import { deleteNote as deleteNoteApi, listFolders, listNotes, listTags } from '@/api/notes'
+import { useNotesStore } from '@/stores/notes'
+import type { NoteDetail } from '@/api/notes'
+
+vi.mock('@/api/notes', () => ({
+  listNotes: vi.fn(),
+  getNote: vi.fn(),
+  createNote: vi.fn(),
+  updateNote: vi.fn(),
+  deleteNote: vi.fn(),
+  listFolders: vi.fn(),
+  createFolder: vi.fn(),
+  listTags: vi.fn(),
+  createTag: vi.fn(),
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+const noteA: NoteDetail = {
+  noteId: 'n1',
+  title: '极限',
+  contentMd: '# 极限',
+  folderId: null,
+  version: 3,
+  indexStatus: 'PENDING',
+  tags: [],
+}
+const noteB: NoteDetail = {
+  noteId: 'n2',
+  title: '积分',
+  contentMd: '# 积分',
+  folderId: null,
+  version: 1,
+  indexStatus: 'PENDING',
+  tags: [],
+}
+
+const NoteEditorStub = defineComponent({
+  name: 'NoteEditor',
+  props: {
+    note: { type: Object, default: null },
+    folders: { type: Array, default: () => [] },
+    tags: { type: Array, default: () => [] },
+    saving: { type: Boolean, default: false },
+  },
+  emits: ['save', 'delete'],
+  render: () => h('div', { class: 'note-editor-stub' }),
+})
+
+let pinia: Pinia
+
+function mountView() {
+  return mount(NotesView, {
+    global: {
+      plugins: [pinia],
+      stubs: {
+        FolderSidebar: true,
+        NoteListPanel: true,
+        NoteEditor: NoteEditorStub,
+      },
+    },
+  })
+}
+
+function emitDelete(
+  wrapper: ReturnType<typeof mountView>,
+  payload: { noteId: string; version: number },
+) {
+  wrapper.findComponent(NoteEditorStub).vm.$emit('delete', payload)
+}
+
+describe('NotesView delete flow', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.spyOn(ElMessageBox, 'confirm')
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('names the note in the confirm dialog and deletes it when unchanged', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    vi.mocked(ElMessageBox.confirm).mockResolvedValue('confirm' as never)
+    vi.mocked(deleteNoteApi).mockResolvedValue({ deleted: true })
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitDelete(wrapper, { noteId: noteA.noteId, version: noteA.version })
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).toHaveBeenCalledWith(
+      '确定删除笔记「极限」？',
+      '删除笔记',
+      expect.objectContaining({ type: 'warning' }),
+    )
+    expect(deleteNoteApi).toHaveBeenCalledWith('n1', 3)
+    expect(ElMessage.success).toHaveBeenCalledWith('笔记已删除')
+    expect(store.selectedNote).toBeNull()
+  })
+
+  it('does not delete when the selection changed while the confirm dialog was open', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    let resolveConfirm!: (value: unknown) => void
+    vi.mocked(ElMessageBox.confirm).mockReturnValue(
+      new Promise((resolve) => {
+        resolveConfirm = resolve
+      }) as never,
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitDelete(wrapper, { noteId: noteA.noteId, version: noteA.version })
+    await nextTick()
+
+    // An in-flight openNote resolves while the modal is still open.
+    store.selectedNote = noteB
+    resolveConfirm('confirm')
+    await flushPromises()
+
+    expect(deleteNoteApi).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith('当前笔记已切换，已取消删除')
+    expect(store.selectedNote).toEqual(noteB)
+  })
+
+  it('does not delete when the note version changed while the dialog was open', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    let resolveConfirm!: (value: unknown) => void
+    vi.mocked(ElMessageBox.confirm).mockReturnValue(
+      new Promise((resolve) => {
+        resolveConfirm = resolve
+      }) as never,
+    )
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitDelete(wrapper, { noteId: noteA.noteId, version: noteA.version })
+    await nextTick()
+
+    store.selectedNote = { ...noteA, version: 4 }
+    resolveConfirm('confirm')
+    await flushPromises()
+
+    expect(deleteNoteApi).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith('笔记已更新，请重新确认删除')
+  })
+})

@@ -144,9 +144,14 @@ export const useNotesStore = defineStore('notes', () => {
     return openNote(saved.noteId)
   }
 
-  async function deleteNote() {
+  async function deleteNote(expected?: { noteId: string; version: number }) {
     const current = selectedNote.value
     if (!current) throw new Error('未选择笔记')
+    // Guard against deleting a note other than the one the user confirmed:
+    // an in-flight openNote may have replaced the selection by now.
+    if (expected && (current.noteId !== expected.noteId || current.version !== expected.version)) {
+      throw new Error('笔记已更新，请重新确认删除')
+    }
     await deleteNoteApi(current.noteId, current.version)
     selectedNote.value = null
     await loadNotes()

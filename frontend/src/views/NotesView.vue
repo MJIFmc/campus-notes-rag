@@ -116,7 +116,7 @@ async function handleDelete(payload: NoteDeletePayload) {
   const current = notes.selectedNote
   if (!current || current.noteId !== payload.noteId) return
   try {
-    await ElMessageBox.confirm('确定删除该笔记？', '删除笔记', {
+    await ElMessageBox.confirm(`确定删除笔记「${current.title}」？`, '删除笔记', {
       confirmButtonText: '删除',
       cancelButtonText: '取消',
       type: 'warning',
@@ -124,9 +124,21 @@ async function handleDelete(payload: NoteDeletePayload) {
   } catch {
     return
   }
+  // The selection can change while the dialog is open (an in-flight openNote
+  // may resolve and replace it), so re-check right before deleting. There is
+  // no await between this check and store.deleteNote reading the selection.
+  const latest = notes.selectedNote
+  if (!latest || latest.noteId !== payload.noteId) {
+    ElMessage.warning('当前笔记已切换，已取消删除')
+    return
+  }
+  if (latest.version !== payload.version) {
+    ElMessage.warning('笔记已更新，请重新确认删除')
+    return
+  }
   saving.value = true
   try {
-    await notes.deleteNote()
+    await notes.deleteNote({ noteId: payload.noteId, version: payload.version })
     ElMessage.success('笔记已删除')
   } catch (error) {
     ElMessage.error(toMessage(error))

@@ -481,6 +481,43 @@ describe('notes store', () => {
     expect(listNotes).toHaveBeenCalledTimes(1)
   })
 
+  it('deleteNote deletes when the expected identity still matches', async () => {
+    vi.mocked(deleteNoteApi).mockResolvedValue({ deleted: true })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    const store = useNotesStore()
+    store.selectedNote = detail
+
+    await store.deleteNote({ noteId: 'n1', version: 3 })
+
+    expect(deleteNoteApi).toHaveBeenCalledWith('n1', 3)
+    expect(store.selectedNote).toBeNull()
+  })
+
+  it('deleteNote refuses a different note than the confirmed one', async () => {
+    const other: NoteDetail = { ...detail, noteId: 'n2', title: '积分' }
+    const store = useNotesStore()
+    store.selectedNote = other
+
+    await expect(store.deleteNote({ noteId: 'n1', version: 3 })).rejects.toThrow(
+      '笔记已更新，请重新确认删除',
+    )
+
+    expect(deleteNoteApi).not.toHaveBeenCalled()
+    expect(store.selectedNote).toEqual(other)
+  })
+
+  it('deleteNote refuses a stale confirmed version', async () => {
+    const store = useNotesStore()
+    store.selectedNote = detail
+
+    await expect(store.deleteNote({ noteId: 'n1', version: 2 })).rejects.toThrow(
+      '笔记已更新，请重新确认删除',
+    )
+
+    expect(deleteNoteApi).not.toHaveBeenCalled()
+    expect(store.selectedNote).toEqual(detail)
+  })
+
   it('deleteNote propagates errors and keeps the selection', async () => {
     vi.mocked(deleteNoteApi).mockRejectedValue(new Error('版本冲突'))
     const store = useNotesStore()
