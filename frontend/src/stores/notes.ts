@@ -125,14 +125,19 @@ export const useNotesStore = defineStore('notes', () => {
     return openNote(saved.noteId)
   }
 
-  async function saveNote() {
+  async function saveNote(payload?: {
+    title: string
+    contentMd: string
+    folderId: string | null
+    tagIds: string[]
+  }) {
     const current = selectedNote.value
     if (!current) throw new Error('未选择笔记')
     const saved = await updateNote(current.noteId, {
-      title: current.title,
-      contentMd: current.contentMd,
-      folderId: current.folderId,
-      tagIds: current.tags.map((tag) => tag.tagId),
+      title: payload ? payload.title : current.title,
+      contentMd: payload ? payload.contentMd : current.contentMd,
+      folderId: payload ? payload.folderId : current.folderId,
+      tagIds: payload ? payload.tagIds : current.tags.map((tag) => tag.tagId),
       version: current.version,
     })
     await loadNotes()

@@ -408,6 +408,47 @@ describe('notes store', () => {
     expect(result).toEqual(saved)
   })
 
+  it('saveNote uses the provided payload instead of the selected note fields', async () => {
+    const saved: NoteDetail = { ...detail, title: '极限 3', version: 4, folderId: null }
+    vi.mocked(updateNote).mockResolvedValue({
+      noteId: 'n1',
+      version: 4,
+      indexStatus: 'PENDING',
+      linkWarnings: [],
+    })
+    vi.mocked(listNotes).mockResolvedValue({ items: [summary], total: 1, page: 1 })
+    vi.mocked(getNote).mockResolvedValue(saved)
+    const store = useNotesStore()
+    store.selectedNote = detail
+
+    const result = await store.saveNote({
+      title: '极限 3',
+      contentMd: '## 更新',
+      folderId: null,
+      tagIds: ['t2'],
+    })
+
+    expect(updateNote).toHaveBeenCalledWith('n1', {
+      title: '极限 3',
+      contentMd: '## 更新',
+      folderId: null,
+      tagIds: ['t2'],
+      version: 3,
+    })
+    expect(store.selectedNote).toEqual(saved)
+    expect(result).toEqual(saved)
+  })
+
+  it('saveNote rejects when no note is selected even with a payload', async () => {
+    const store = useNotesStore()
+
+    await expect(
+      store.saveNote({ title: '标题', contentMd: '', folderId: null, tagIds: [] }),
+    ).rejects.toThrow('未选择笔记')
+
+    expect(updateNote).not.toHaveBeenCalled()
+  })
+
   it('saveNote rejects when no note is selected', async () => {
     const store = useNotesStore()
 

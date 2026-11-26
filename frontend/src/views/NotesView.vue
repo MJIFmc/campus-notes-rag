@@ -1,15 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import FolderSidebar from '@/components/FolderSidebar.vue'
+import NoteEditor from '@/components/NoteEditor.vue'
 import NoteListPanel from '@/components/NoteListPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 
+interface NoteSavePayload {
+  title: string
+  contentMd: string
+  folderId: string | null
+  tagIds: string[]
+  version: number
+}
+
+interface NoteDeletePayload {
+  noteId: string
+  version: number
+}
+
 const auth = useAuthStore()
 const notes = useNotesStore()
 const router = useRouter()
+const saving = ref(false)
 
 const username = computed(() => auth.user?.username ?? '')
 const role = computed(() => auth.user?.role ?? '')
@@ -70,6 +85,54 @@ async function handleSelectNote(noteId: string) {
 
 async function handlePageChange(page: number) {
   await runNotesAction(() => notes.setPage(page))
+}
+
+async function handleSave(payload: NoteSavePayload) {
+  saving.value = true
+  try {
+    await notes.saveNote(payload)
+    ElMessage.success('笔记已保存')
+  } catch (error) {
+    const message = toMessage(error)
+    if (message.includes('版本冲突')) {
+      ElMessage.warning('笔记已更新，正在重新加载')
+      const noteId = notes.selectedNote?.noteId
+      if (noteId) {
+        try {
+          await notes.openNote(noteId)
+        } catch (reloadError) {
+          ElMessage.error(toMessage(reloadError))
+        }
+      }
+    } else {
+      ElMessage.error(message)
+    }
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleDelete(payload: NoteDeletePayload) {
+  const current = notes.selectedNote
+  if (!current || current.noteId !== payload.noteId) return
+  try {
+    await ElMessageBox.confirm('确定删除该笔记？', '删除笔记', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  saving.value = true
+  try {
+    await notes.deleteNote()
+    ElMessage.success('笔记已删除')
+  } catch (error) {
+    ElMessage.error(toMessage(error))
+  } finally {
+    saving.value = false
+  }
 }
 
 async function handleCreateFolder(parentId: string | null) {
@@ -141,9 +204,14 @@ onMounted(async () => {
     </section>
 
     <section class="note-editor-panel">
-      <div class="panel-placeholder">
-        <p class="placeholder-hint">选择或新建笔记</p>
-      </div>
+      <NoteEditor
+        :note="notes.selectedNote"
+        :folders="notes.folders"
+        :tags="notes.tags"
+        :saving="saving"
+        @save="handleSave"
+        @delete="handleDelete"
+      />
     </section>
   </div>
 </template>
@@ -171,28 +239,5 @@ onMounted(async () => {
   flex: 1 1 auto;
   min-width: 0;
   background: var(--el-bg-color, #fff);
-}
-
-.panel-placeholder {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  color: var(--el-text-color-secondary);
-}
-
-.placeholder-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.placeholder-hint {
-  margin: 0;
-  font-size: 13px;
 }
 </style>

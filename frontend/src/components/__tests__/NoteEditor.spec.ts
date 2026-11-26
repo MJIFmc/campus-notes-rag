@@ -1,0 +1,213 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import ElementPlus, { ElSelect } from 'element-plus'
+import NoteEditor from '@/components/NoteEditor.vue'
+import { sanitizeHtml } from '@/utils/markdown'
+import type { Folder, NoteDetail, Tag } from '@/api/notes'
+
+vi.mock('md-editor-v3', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    MdEditor: defineComponent({
+      name: 'MdEditor',
+      props: {
+        modelValue: { type: String, default: '' },
+        language: { type: String, default: '' },
+        sanitize: { type: Function, default: undefined },
+        noMermaid: { type: Boolean, default: false },
+        noEcharts: { type: Boolean, default: false },
+      },
+      emits: ['update:modelValue'],
+      setup(props, { emit }) {
+        return () =>
+          h('textarea', {
+            class: 'md-editor-stub',
+            value: props.modelValue,
+            onInput: (event: Event) =>
+              emit('update:modelValue', (event.target as HTMLTextAreaElement).value),
+          })
+      },
+    }),
+  }
+})
+
+const folders: Folder[] = [
+  { folderId: 'f1', parentId: null, name: '高数' },
+  { folderId: 'f2', parentId: null, name: '英语' },
+]
+const tags: Tag[] = [
+  { tagId: 't1', name: 'Java' },
+  { tagId: 't2', name: '算法' },
+]
+const note: NoteDetail = {
+  noteId: 'n1',
+  title: '极限',
+  contentMd: '# 极限',
+  folderId: 'f1',
+  version: 3,
+  indexStatus: 'PENDING',
+  tags: [{ tagId: 't1', name: 'Java' }],
+}
+
+interface EditorProps {
+  note: NoteDetail | null
+  folders: Folder[]
+  tags: Tag[]
+  saving: boolean
+}
+
+const baseProps: EditorProps = {
+  note,
+  folders,
+  tags,
+  saving: false,
+}
+
+function mountEditor(overrides: Partial<EditorProps> = {}) {
+  return mount(NoteEditor, {
+    props: { ...baseProps, ...overrides },
+    global: { plugins: [ElementPlus] },
+  })
+}
+
+function findButtonByText(wrapper: ReturnType<typeof mountEditor>, text: string) {
+  const button = wrapper.findAll('button').find((item) => item.text().includes(text))
+  if (!button) throw new Error(`button ${text} not found`)
+  return button
+}
+
+function findSelects(wrapper: ReturnType<typeof mountEditor>) {
+  const selects = wrapper.findAllComponents(ElSelect)
+  const folderSelect = selects[0]
+  const tagSelect = selects[1]
+  if (!folderSelect || !tagSelect) throw new Error('selects not found')
+  return { folderSelect, tagSelect }
+}
+
+describe('NoteEditor', () => {
+  it('renders the note title, content, folder, tags and status', () => {
+    const wrapper = mountEditor()
+    const titleInput = wrapper.find('.title-input input')
+    const editor = wrapper.findComponent({ name: 'MdEditor' })
+    const { folderSelect, tagSelect } = findSelects(wrapper)
+
+    expect((titleInput.element as HTMLInputElement).value).toBe('极限')
+    expect(editor.props('modelValue')).toBe('# 极限')
+    expect(editor.props('language')).toBe('zh-CN')
+    expect(editor.props('sanitize')).toBe(sanitizeHtml)
+    expect(editor.props('noMermaid')).toBe(true)
+    expect(editor.props('noEcharts')).toBe(true)
+    expect(folderSelect.props('modelValue')).toBe('f1')
+    expect(tagSelect.props('modelValue')).toEqual(['t1'])
+    expect(tagSelect.props('multiple')).toBe(true)
+    expect(folderSelect.props('clearable')).toBe(true)
+    expect(wrapper.text()).toContain('v3')
+    expect(wrapper.text()).toContain('PENDING')
+  })
+
+  it('lists folder and tag options', () => {
+    const wrapper = mountEditor()
+    const { folderSelect, tagSelect } = findSelects(wrapper)
+    const folderOptions = folderSelect.findAllComponents({ name: 'ElOption' })
+    const tagOptions = tagSelect.findAllComponents({ name: 'ElOption' })
+
+    expect(folderOptions.map((option) => option.props('value'))).toEqual(['f1', 'f2'])
+    expect(folderOptions.map((option) => option.props('label'))).toEqual(['高数', '英语'])
+    expect(tagOptions.map((option) => option.props('value'))).toEqual(['t1', 't2'])
+    expect(tagOptions.map((option) => option.props('label'))).toEqual(['Java', '算法'])
+  })
+
+  it('emits save with the edited form values and current version', async () => {
+    const wrapper = mountEditor()
+    const { folderSelect, tagSelect } = findSelects(wrapper)
+
+    await wrapper.find('.title-input input').setValue('  极限 2  ')
+    await wrapper.find('.md-editor-stub').setValue('## 新内容')
+    await folderSelect.vm.$emit('update:modelValue', 'f2')
+    await tagSelect.vm.$emit('update:modelValue', ['t2'])
+    await findButtonByText(wrapper, '保存').trigger('click')
+
+    expect(wrapper.emitted('save')).toEqual([
+      [
+        {
+          title: '极限 2',
+          contentMd: '## 新内容',
+          folderId: 'f2',
+          tagIds: ['t2'],
+          version: 3,
+        },
+      ],
+    ])
+  })
+
+  it('normalizes a cleared folder to null in the save payload', async () => {
+    const wrapper = mountEditor()
+    const { folderSelect } = findSelects(wrapper)
+
+    await folderSelect.vm.$emit('update:modelValue', '')
+    await findButtonByText(wrapper, '保存').trigger('click')
+
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ folderId: null })
+  })
+
+  it('emits delete with the note id and version', async () => {
+    const wrapper = mountEditor()
+
+    await findButtonByText(wrapper, '删除').trigger('click')
+
+    expect(wrapper.emitted('delete')).toEqual([[{ noteId: 'n1', version: 3 }]])
+  })
+
+  it('disables save when the title is blank', async () => {
+    const wrapper = mountEditor()
+
+    expect(findButtonByText(wrapper, '保存').attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('.title-input input').setValue('   ')
+
+    expect(findButtonByText(wrapper, '保存').attributes('disabled')).toBeDefined()
+  })
+
+  it('disables save and delete while saving', () => {
+    const wrapper = mountEditor({ saving: true })
+
+    expect(findButtonByText(wrapper, '保存').attributes('disabled')).toBeDefined()
+    expect(findButtonByText(wrapper, '删除').attributes('disabled')).toBeDefined()
+  })
+
+  it('resets the form when the note prop changes', async () => {
+    const wrapper = mountEditor()
+
+    await wrapper.find('.title-input input').setValue('草稿')
+    const other: NoteDetail = {
+      noteId: 'n2',
+      title: '积分',
+      contentMd: '# 积分',
+      folderId: null,
+      version: 7,
+      indexStatus: 'INDEXED',
+      tags: [{ tagId: 't2', name: '算法' }],
+    }
+    await wrapper.setProps({ note: other })
+
+    const { folderSelect, tagSelect } = findSelects(wrapper)
+    expect((wrapper.find('.title-input input').element as HTMLInputElement).value).toBe('积分')
+    expect(wrapper.findComponent({ name: 'MdEditor' }).props('modelValue')).toBe('# 积分')
+    expect(folderSelect.props('modelValue')).toBeNull()
+    expect(tagSelect.props('modelValue')).toEqual(['t2'])
+    expect(wrapper.text()).toContain('v7')
+    expect(wrapper.text()).toContain('INDEXED')
+  })
+
+  it('shows an empty state and clears the form when no note is selected', async () => {
+    const wrapper = mountEditor()
+
+    expect(wrapper.find('.md-editor-stub').exists()).toBe(true)
+
+    await wrapper.setProps({ note: null })
+
+    expect(wrapper.find('.md-editor-stub').exists()).toBe(false)
+    expect(wrapper.find('.title-input').exists()).toBe(false)
+    expect(wrapper.text()).toContain('选择或新建笔记')
+  })
+})
