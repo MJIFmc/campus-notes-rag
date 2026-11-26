@@ -9,6 +9,10 @@ export default mergeConfig(
       environment: 'jsdom',
       exclude: [...configDefaults.exclude, 'e2e/**'],
       root: fileURLToPath(new URL('./', import.meta.url)),
+      // Node 26 exposes a global localStorage that is inert without
+      // --localstorage-file and shadows jsdom's implementation. Disable it in
+      // workers so tests get jsdom's localStorage/sessionStorage.
+      execArgv: ['--no-experimental-webstorage'],
     },
   }),
 )
