@@ -1,0 +1,252 @@
+package com.campus.notes.note;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import com.campus.notes.auth.AuthUser;
+import com.campus.notes.common.BusinessException;
+import com.campus.notes.common.ErrorCode;
+import com.campus.notes.common.GlobalExceptionHandler;
+import com.campus.notes.note.dto.NoteDeleteResponse;
+import com.campus.notes.note.dto.NoteDetailResponse;
+import com.campus.notes.note.dto.NoteListResponse;
+import com.campus.notes.note.dto.NoteSaveResponse;
+import com.campus.notes.note.dto.NoteSummaryResponse;
+import com.campus.notes.note.dto.NoteTagResponse;
+
+@WebMvcTest(NoteController.class)
+@AutoConfigureMockMvc(addFilters = false)
+@Import(GlobalExceptionHandler.class)
+class NoteControllerTest {
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @MockitoBean
+    NoteService noteService;
+
+    private Authentication authentication;
+
+    @BeforeEach
+    void setUpSecurityContext() {
+        authentication = new UsernamePasswordAuthenticationToken(
+                new AuthUser(9L, "alice", "STUDENT"), null,
+                List.of(new SimpleGrantedAuthority("ROLE_STUDENT")));
+        // addFilters = false skips SecurityContextHolderFilter, which would normally load
+        // the context saved by the authentication(...) post-processor. Populate the holder
+        // directly so @AuthenticationPrincipal can resolve the principal.
+        TestSecurityContextHolder.setAuthentication(authentication);
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        TestSecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void createReturns201WithPendingIndexStatus() throws Exception {
+        when(noteService.create(eq(9L), any()))
+                .thenReturn(new NoteSaveResponse(7L, 1, "PENDING", List.of()));
+
+        mockMvc.perform(post("/api/notes")
+                        .with(authentication(authentication))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"hello\",\"contentMd\":\"# hi\",\"tagIds\":[3,4]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.noteId").value("7"))
+                .andExpect(jsonPath("$.data.version").value(1))
+                .andExpect(jsonPath("$.data.indexStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data.linkWarnings").isArray())
+                .andExpect(jsonPath("$.data.linkWarnings").isEmpty())
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+
+        verify(noteService).create(eq(9L), any());
+    }
+
+    @Test
+    void createBlankTitleReturns400() throws Exception {
+        mockMvc.perform(post("/api/notes")
+                        .with(authentication(authentication))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+
+        verifyNoInteractions(noteService);
+    }
+
+    @Test
+    void updateStaleVersionReturns409() throws Exception {
+        when(noteService.update(eq(9L), eq(7L), any()))
+                .thenThrow(new BusinessException(ErrorCode.VERSION_CONFLICT));
+
+        mockMvc.perform(put("/api/notes/7")
+                        .with(authentication(authentication))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"hello\",\"version\":1}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+    }
+
+    @Test
+    void updateReturns200WithNextVersion() throws Exception {
+        when(noteService.update(eq(9L), eq(7L), any()))
+                .thenReturn(new NoteSaveResponse(7L, 2, "PENDING", List.of()));
+
+        mockMvc.perform(put("/api/notes/7")
+                        .with(authentication(authentication))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"hello\",\"version\":1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.noteId").value("7"))
+                .andExpect(jsonPath("$.data.version").value(2));
+
+        verify(noteService).update(eq(9L), eq(7L), any());
+    }
+
+    @Test
+    void getReturns200WithStringIdAndTags() throws Exception {
+        when(noteService.get(9L, 7L)).thenReturn(new NoteDetailResponse(
+                7L, "hello", "# hi", 3L, 2, "PENDING",
+                List.of(new NoteTagResponse(3L, "java"), new NoteTagResponse(4L, "rust"))));
+
+        mockMvc.perform(get("/api/notes/7")
+                        .with(authentication(authentication)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.noteId").value("7"))
+                .andExpect(jsonPath("$.data.title").value("hello"))
+                .andExpect(jsonPath("$.data.contentMd").value("# hi"))
+                .andExpect(jsonPath("$.data.folderId").value("3"))
+                .andExpect(jsonPath("$.data.version").value(2))
+                .andExpect(jsonPath("$.data.indexStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data.tags.length()").value(2))
+                .andExpect(jsonPath("$.data.tags[0].tagId").value("3"))
+                .andExpect(jsonPath("$.data.tags[0].name").value("java"))
+                .andExpect(jsonPath("$.data.tags[1].tagId").value("4"));
+
+        verify(noteService).get(9L, 7L);
+    }
+
+    @Test
+    void deleteWithoutVersionReturns400() throws Exception {
+        mockMvc.perform(delete("/api/notes/7")
+                        .with(authentication(authentication)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+
+        verifyNoInteractions(noteService);
+    }
+
+    @Test
+    void deleteWithVersionBelowOneReturns400WithoutCallingService() throws Exception {
+        mockMvc.perform(delete("/api/notes/7")
+                        .with(authentication(authentication))
+                        .param("version", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+
+        mockMvc.perform(delete("/api/notes/7")
+                        .with(authentication(authentication))
+                        .param("version", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+
+        verifyNoInteractions(noteService);
+    }
+
+    @Test
+    void deleteReturns200WithDeletedTrue() throws Exception {
+        when(noteService.delete(9L, 7L, 2)).thenReturn(new NoteDeleteResponse(true));
+
+        mockMvc.perform(delete("/api/notes/7")
+                        .with(authentication(authentication))
+                        .param("version", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.deleted").value(true));
+
+        verify(noteService).delete(9L, 7L, 2);
+    }
+
+    @Test
+    void listReturns200WithStringIdAndPaging() throws Exception {
+        LocalDateTime updatedAt = LocalDateTime.of(2026, 11, 26, 10, 0);
+        when(noteService.list(9L, "java", 3L, 2, 5)).thenReturn(new NoteListResponse(
+                List.of(new NoteSummaryResponse(7L, "hello", updatedAt, 2)), 11L, 2));
+
+        mockMvc.perform(get("/api/notes")
+                        .with(authentication(authentication))
+                        .param("keyword", "java")
+                        .param("folderId", "3")
+                        .param("page", "2")
+                        .param("pageSize", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].noteId").value("7"))
+                .andExpect(jsonPath("$.data.items[0].title").value("hello"))
+                .andExpect(jsonPath("$.data.items[0].version").value(2))
+                .andExpect(jsonPath("$.data.total").value(11))
+                .andExpect(jsonPath("$.data.page").value(2));
+
+        verify(noteService).list(9L, "java", 3L, 2, 5);
+    }
+
+    @Test
+    void listDefaultsPageAndPageSize() throws Exception {
+        when(noteService.list(9L, null, null, 1, 20))
+                .thenReturn(new NoteListResponse(List.of(), 0L, 1));
+
+        mockMvc.perform(get("/api/notes")
+                        .with(authentication(authentication)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.total").value(0))
+                .andExpect(jsonPath("$.data.page").value(1));
+
+        verify(noteService).list(9L, null, null, 1, 20);
+    }
+
+    @Test
+    void missingPrincipalReturns401() throws Exception {
+        TestSecurityContextHolder.clearContext();
+
+        mockMvc.perform(get("/api/notes"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        verifyNoInteractions(noteService);
+    }
+}

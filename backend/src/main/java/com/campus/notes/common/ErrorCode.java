@@ -10,6 +10,8 @@ public enum ErrorCode {
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "资源不存在"),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "请求方法不支持"),
     USERNAME_EXISTS(HttpStatus.CONFLICT, "用户名已存在"),
+    NAME_CONFLICT(HttpStatus.CONFLICT, "名称已存在"),
+    VERSION_CONFLICT(HttpStatus.CONFLICT, "版本冲突"),
     CONFLICT(HttpStatus.CONFLICT, "冲突"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "服务器内部错误");
 
