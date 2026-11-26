@@ -24,7 +24,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory(import
       {
         path: '/',
         name: 'home',
-        component: () => import('@/views/HomeView.vue'),
+        component: () => import('@/views/NotesView.vue'),
         meta: { requiresAuth: true },
       },
       {
