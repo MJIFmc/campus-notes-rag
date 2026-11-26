@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { usernamePolicyError } from '@/utils/usernamePolicy'
 
 interface RegisterForm {
   username: string
@@ -25,7 +26,14 @@ function utf8ByteLength(value: string): number {
 const rules: FormRules<RegisterForm> = {
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
-    { min: 3, max: 50, message: '用户名长度需为 3-50 个字符', trigger: 'blur' },
+    {
+      validator: (_rule, value: string, callback) => {
+        const error = usernamePolicyError(value)
+        if (error) callback(new Error(error))
+        else callback()
+      },
+      trigger: 'blur',
+    },
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
@@ -58,8 +66,8 @@ const rules: FormRules<RegisterForm> = {
 
 // Keep submit gated even if el-form validation is unavailable at runtime.
 function firstValidationError(): string | null {
-  const username = form.username.trim()
-  if (username.length < 3 || username.length > 50) return '用户名长度需为 3-50 个字符'
+  const usernameError = usernamePolicyError(form.username)
+  if (usernameError) return usernameError
   if (form.password.length < 8 || form.password.length > 64) return '密码长度需为 8-64 个字符'
   if (utf8ByteLength(form.password) > 72) return '密码过长（UTF-8 编码不能超过 72 字节）'
   if (form.confirmPassword !== form.password) return '两次输入的密码不一致'

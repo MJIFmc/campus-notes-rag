@@ -17,6 +17,7 @@ import com.campus.notes.common.ErrorCode;
 import com.campus.notes.user.Role;
 import com.campus.notes.user.User;
 import com.campus.notes.user.UserMapper;
+import com.campus.notes.user.UsernamePolicy;
 
 @Service
 public class AuthService {
@@ -32,8 +33,7 @@ public class AuthService {
     }
 
     public UserResponse register(RegisterRequest request) {
-        String username = trimUsername(request.username());
-        validateUsername(username);
+        String username = UsernamePolicy.normalize(request.username());
         validatePassword(request.password());
 
         Long existing = userMapper.selectCount(
@@ -91,12 +91,6 @@ public class AuthService {
             throw new BusinessException(ErrorCode.PARAM_INVALID);
         }
         return username.trim();
-    }
-
-    private static void validateUsername(String username) {
-        if (username.length() < 3 || username.length() > 50) {
-            throw new BusinessException(ErrorCode.PARAM_INVALID);
-        }
     }
 
     private static void validatePassword(String password) {
