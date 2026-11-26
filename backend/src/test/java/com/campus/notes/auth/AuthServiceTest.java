@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -73,6 +75,43 @@ class AuthServiceTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USERNAME_EXISTS));
 
         verify(userMapper, never()).insert(any(User.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"admin", "Admin", "ROOT", "administrator", "system", "support", "moderator", "superadmin"})
+    void registerRejectsReservedUsername(String username) {
+        assertThatThrownBy(() -> authService.register(new RegisterRequest(username, "password123")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        verify(userMapper, never()).insert(any(User.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"bad name", "bad-name", "名字abc", "<script>", "ab"})
+    void registerRejectsInvalidUsername(String username) {
+        assertThatThrownBy(() -> authService.register(new RegisterRequest(username, "password123")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        verify(userMapper, never()).insert(any(User.class));
+    }
+
+    @Test
+    void registerAcceptsUnderscoreUsername() {
+        when(userMapper.selectCount(any())).thenReturn(0L);
+        when(passwordEncoder.encode("password123")).thenReturn("hashed-password");
+        when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
+            User user = invocation.getArgument(0);
+            user.setUserId(10L);
+            return 1;
+        });
+
+        UserResponse response = authService.register(new RegisterRequest("alice_01", "password123"));
+
+        assertThat(response.userId()).isEqualTo(10L);
+        assertThat(response.username()).isEqualTo("alice_01");
+        assertThat(response.role()).isEqualTo("STUDENT");
     }
 
     @Test

@@ -40,4 +40,30 @@ describe('RegisterView', () => {
     expect(register).toHaveBeenCalledWith('alice', '12345678')
     expect(push).toHaveBeenCalledWith({ name: 'login' })
   })
+
+  it('does not register reserved usernames', async () => {
+    const wrapper = mount(RegisterView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: true } },
+    })
+    const inputs = wrapper.findAll('input')
+    await inputs[0]!.setValue('admin')
+    await inputs[1]!.setValue('12345678')
+    await inputs[2]!.setValue('12345678')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(register).not.toHaveBeenCalled()
+  })
+
+  it('does not register invalid username characters', async () => {
+    const wrapper = mount(RegisterView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: true } },
+    })
+    const inputs = wrapper.findAll('input')
+    await inputs[0]!.setValue('bad name')
+    await inputs[1]!.setValue('12345678')
+    await inputs[2]!.setValue('12345678')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(register).not.toHaveBeenCalled()
+  })
 })
