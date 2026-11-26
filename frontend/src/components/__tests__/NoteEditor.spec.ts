@@ -16,6 +16,7 @@ vi.mock('md-editor-v3', async () => {
         sanitize: { type: Function, default: undefined },
         noMermaid: { type: Boolean, default: false },
         noEcharts: { type: Boolean, default: false },
+        disabled: { type: Boolean, default: false },
       },
       emits: ['update:modelValue'],
       setup(props, { emit }) {
@@ -82,6 +83,11 @@ function findSelects(wrapper: ReturnType<typeof mountEditor>) {
   const tagSelect = selects[1]
   if (!folderSelect || !tagSelect) throw new Error('selects not found')
   return { folderSelect, tagSelect }
+}
+
+function lastDirtyChange(wrapper: ReturnType<typeof mountEditor>) {
+  const events = wrapper.emitted('dirty-change') ?? []
+  return events[events.length - 1]
 }
 
 describe('NoteEditor', () => {
@@ -197,6 +203,95 @@ describe('NoteEditor', () => {
     expect(tagSelect.props('modelValue')).toEqual(['t2'])
     expect(wrapper.text()).toContain('v7')
     expect(wrapper.text()).toContain('INDEXED')
+  })
+
+  it('reports dirty when the title diverges from the note and clean when reverted', async () => {
+    const wrapper = mountEditor()
+    expect(wrapper.text()).not.toContain('未保存')
+
+    await wrapper.find('.title-input input').setValue('极限 2')
+
+    expect(lastDirtyChange(wrapper)).toEqual([true])
+    expect(wrapper.text()).toContain('未保存')
+
+    await wrapper.find('.title-input input').setValue('极限')
+
+    expect(lastDirtyChange(wrapper)).toEqual([false])
+    expect(wrapper.text()).not.toContain('未保存')
+  })
+
+  it('reports dirty when the content changes', async () => {
+    const wrapper = mountEditor()
+
+    await wrapper.find('.md-editor-stub').setValue('## 新内容')
+
+    expect(lastDirtyChange(wrapper)).toEqual([true])
+  })
+
+  it('reports dirty when the folder changes', async () => {
+    const wrapper = mountEditor()
+    const { folderSelect } = findSelects(wrapper)
+
+    await folderSelect.vm.$emit('update:modelValue', 'f2')
+
+    expect(lastDirtyChange(wrapper)).toEqual([true])
+  })
+
+  it('reports dirty when the tags change', async () => {
+    const wrapper = mountEditor()
+    const { tagSelect } = findSelects(wrapper)
+
+    await tagSelect.vm.$emit('update:modelValue', ['t2'])
+
+    expect(lastDirtyChange(wrapper)).toEqual([true])
+  })
+
+  it('reports clean for title whitespace and reordered unchanged tags', async () => {
+    const wrapper = mountEditor({
+      note: {
+        ...note,
+        tags: [
+          { tagId: 't2', name: '算法' },
+          { tagId: 't1', name: 'Java' },
+        ],
+      },
+    })
+    const { tagSelect } = findSelects(wrapper)
+
+    await wrapper.find('.title-input input').setValue('  极限  ')
+    await tagSelect.vm.$emit('update:modelValue', ['t1', 't2'])
+
+    expect(wrapper.emitted('dirty-change') ?? []).not.toContainEqual([true])
+  })
+
+  it('clears dirty state when another note is opened', async () => {
+    const wrapper = mountEditor()
+    await wrapper.find('.title-input input').setValue('草稿')
+    expect(lastDirtyChange(wrapper)).toEqual([true])
+
+    const other: NoteDetail = {
+      noteId: 'n2',
+      title: '积分',
+      contentMd: '# 积分',
+      folderId: null,
+      version: 7,
+      indexStatus: 'INDEXED',
+      tags: [{ tagId: 't2', name: '算法' }],
+    }
+    await wrapper.setProps({ note: other })
+
+    expect(lastDirtyChange(wrapper)).toEqual([false])
+    expect(wrapper.text()).not.toContain('未保存')
+  })
+
+  it('disables the title, folder, tags and markdown editor while saving', () => {
+    const wrapper = mountEditor({ saving: true })
+    const { folderSelect, tagSelect } = findSelects(wrapper)
+
+    expect(wrapper.find('.title-input input').attributes('disabled')).toBeDefined()
+    expect(folderSelect.props('disabled')).toBe(true)
+    expect(tagSelect.props('disabled')).toBe(true)
+    expect(wrapper.findComponent({ name: 'MdEditor' }).props('disabled')).toBe(true)
   })
 
   it('shows an empty state and clears the form when no note is selected', async () => {

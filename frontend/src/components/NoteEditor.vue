@@ -23,6 +23,7 @@ const emit = defineEmits<{
     },
   ]
   delete: [payload: { noteId: string; version: number }]
+  'dirty-change': [dirty: boolean]
 }>()
 
 const title = ref('')
@@ -54,6 +55,31 @@ const folderModel = computed({
 
 const canSave = computed(() => !!props.note && title.value.trim().length > 0 && !props.saving)
 const canDelete = computed(() => !!props.note && !props.saving)
+
+function sameTagIds(current: string[], original: string[]): boolean {
+  if (current.length !== original.length) return false
+  const sortedCurrent = [...current].sort()
+  const sortedOriginal = [...original].sort()
+  return sortedCurrent.every((tagId, index) => tagId === sortedOriginal[index])
+}
+
+// Compare the local form against the saved note so the workspace can warn
+// before the user switches away from unsaved edits.
+const dirty = computed(() => {
+  const note = props.note
+  if (!note) return false
+  return (
+    title.value.trim() !== note.title ||
+    contentMd.value !== note.contentMd ||
+    folderId.value !== note.folderId ||
+    !sameTagIds(
+      tagIds.value,
+      note.tags.map((tag) => tag.tagId),
+    )
+  )
+})
+
+watch(dirty, (value) => emit('dirty-change', value))
 
 const indexStatusType = computed<'success' | 'warning' | 'danger' | 'info'>(() => {
   switch (props.note?.indexStatus) {
@@ -97,10 +123,17 @@ function handleDelete() {
           placeholder="笔记标题"
           maxlength="200"
           clearable
+          :disabled="saving"
         />
 
         <div class="editor-toolbar">
-          <el-select v-model="folderModel" class="folder-select" placeholder="无文件夹" clearable>
+          <el-select
+            v-model="folderModel"
+            class="folder-select"
+            placeholder="无文件夹"
+            clearable
+            :disabled="saving"
+          >
             <el-option
               v-for="folder in folders"
               :key="folder.folderId"
@@ -116,6 +149,7 @@ function handleDelete() {
             multiple
             collapse-tags
             clearable
+            :disabled="saving"
           >
             <el-option v-for="tag in tags" :key="tag.tagId" :label="tag.name" :value="tag.tagId" />
           </el-select>
@@ -131,6 +165,7 @@ function handleDelete() {
         </div>
 
         <div class="editor-status">
+          <el-tag v-if="dirty" size="small" type="warning">未保存</el-tag>
           <el-tag size="small" type="info">v{{ note.version }}</el-tag>
           <el-tag size="small" :type="indexStatusType">{{ note.indexStatus }}</el-tag>
         </div>
@@ -144,6 +179,7 @@ function handleDelete() {
           :sanitize="sanitizeHtml"
           :no-mermaid="true"
           :no-echarts="true"
+          :disabled="saving"
         />
       </div>
     </template>

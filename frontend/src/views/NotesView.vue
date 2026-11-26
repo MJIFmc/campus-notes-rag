@@ -25,6 +25,7 @@ const auth = useAuthStore()
 const notes = useNotesStore()
 const router = useRouter()
 const saving = ref(false)
+const editorDirty = ref(false)
 
 const username = computed(() => auth.user?.username ?? '')
 const role = computed(() => auth.user?.role ?? '')
@@ -75,11 +76,27 @@ async function handleSearch(keyword: string) {
   await runNotesAction(() => notes.setKeyword(keyword))
 }
 
+async function confirmDiscardDirty(action: '切换' | '新建'): Promise<boolean> {
+  if (!editorDirty.value) return true
+  try {
+    await ElMessageBox.confirm(`当前笔记有未保存修改，确定${action}？`, '未保存的修改', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function handleNewNote() {
+  if (!(await confirmDiscardDirty('新建'))) return
   await runNotesAction(() => notes.createNote())
 }
 
 async function handleSelectNote(noteId: string) {
+  if (!(await confirmDiscardDirty('切换'))) return
   await runNotesAction(() => notes.openNote(noteId))
 }
 
@@ -229,6 +246,7 @@ onMounted(async () => {
         :saving="saving"
         @save="handleSave"
         @delete="handleDelete"
+        @dirty-change="editorDirty = $event"
       />
     </section>
   </div>

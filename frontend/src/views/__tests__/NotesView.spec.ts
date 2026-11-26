@@ -51,8 +51,23 @@ const NoteEditorStub = defineComponent({
     tags: { type: Array, default: () => [] },
     saving: { type: Boolean, default: false },
   },
-  emits: ['save', 'delete'],
+  emits: ['save', 'delete', 'dirty-change'],
   render: () => h('div', { class: 'note-editor-stub' }),
+})
+
+const NoteListPanelStub = defineComponent({
+  name: 'NoteListPanel',
+  props: {
+    notes: { type: Array, default: () => [] },
+    total: { type: Number, default: 0 },
+    page: { type: Number, default: 1 },
+    pageSize: { type: Number, default: 20 },
+    keyword: { type: String, default: '' },
+    selectedNoteId: { type: String, default: null },
+    loading: { type: Boolean, default: false },
+  },
+  emits: ['search', 'new-note', 'select-note', 'page-change'],
+  render: () => h('div', { class: 'note-list-panel-stub' }),
 })
 
 let pinia: Pinia
@@ -63,7 +78,7 @@ function mountView() {
       plugins: [pinia],
       stubs: {
         FolderSidebar: true,
-        NoteListPanel: true,
+        NoteListPanel: NoteListPanelStub,
         NoteEditor: NoteEditorStub,
       },
     },
@@ -75,6 +90,18 @@ function emitDelete(
   payload: { noteId: string; version: number },
 ) {
   wrapper.findComponent(NoteEditorStub).vm.$emit('delete', payload)
+}
+
+function emitDirty(wrapper: ReturnType<typeof mountView>, dirty: boolean) {
+  wrapper.findComponent(NoteEditorStub).vm.$emit('dirty-change', dirty)
+}
+
+function emitSelectNote(wrapper: ReturnType<typeof mountView>, noteId: string) {
+  wrapper.findComponent(NoteListPanelStub).vm.$emit('select-note', noteId)
+}
+
+function emitNewNote(wrapper: ReturnType<typeof mountView>) {
+  wrapper.findComponent(NoteListPanelStub).vm.$emit('new-note')
 }
 
 describe('NotesView workspace load', () => {
@@ -201,5 +228,106 @@ describe('NotesView delete flow', () => {
 
     expect(deleteNoteApi).not.toHaveBeenCalled()
     expect(ElMessage.warning).toHaveBeenCalledWith('笔记已更新，请重新确认删除')
+  })
+})
+
+describe('NotesView unsaved changes guard', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.spyOn(ElMessageBox, 'confirm')
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('asks before switching notes when the editor is dirty and opens on confirm', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const openNote = vi.spyOn(store, 'openNote').mockResolvedValue(noteB)
+    vi.mocked(ElMessageBox.confirm).mockResolvedValue('confirm' as never)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitDirty(wrapper, true)
+    emitSelectNote(wrapper, 'n2')
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).toHaveBeenCalledWith(
+      '当前笔记有未保存修改，确定切换？',
+      '未保存的修改',
+      expect.objectContaining({ type: 'warning' }),
+    )
+    expect(openNote).toHaveBeenCalledWith('n2')
+  })
+
+  it('does not switch notes when the dirty confirmation is cancelled', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const openNote = vi.spyOn(store, 'openNote').mockResolvedValue(noteB)
+    vi.mocked(ElMessageBox.confirm).mockRejectedValue(new Error('cancel'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitDirty(wrapper, true)
+    emitSelectNote(wrapper, 'n2')
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).toHaveBeenCalled()
+    expect(openNote).not.toHaveBeenCalled()
+  })
+
+  it('switches notes without prompting when the editor is clean', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const openNote = vi.spyOn(store, 'openNote').mockResolvedValue(noteB)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitSelectNote(wrapper, 'n2')
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).not.toHaveBeenCalled()
+    expect(openNote).toHaveBeenCalledWith('n2')
+  })
+
+  it('asks before creating a note when the editor is dirty and creates on confirm', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const createNote = vi.spyOn(store, 'createNote').mockResolvedValue(noteB)
+    vi.mocked(ElMessageBox.confirm).mockResolvedValue('confirm' as never)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitDirty(wrapper, true)
+    emitNewNote(wrapper)
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).toHaveBeenCalledWith(
+      '当前笔记有未保存修改，确定新建？',
+      '未保存的修改',
+      expect.objectContaining({ type: 'warning' }),
+    )
+    expect(createNote).toHaveBeenCalled()
+  })
+
+  it('does not create a note when the dirty confirmation is cancelled', async () => {
+    const store = useNotesStore()
+    store.selectedNote = noteA
+    const createNote = vi.spyOn(store, 'createNote').mockResolvedValue(noteB)
+    vi.mocked(ElMessageBox.confirm).mockRejectedValue(new Error('cancel'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitDirty(wrapper, true)
+    emitNewNote(wrapper)
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).toHaveBeenCalled()
+    expect(createNote).not.toHaveBeenCalled()
   })
 })
