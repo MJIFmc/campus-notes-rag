@@ -1,0 +1,87 @@
+package com.campus.notes.note;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.campus.notes.auth.AuthUser;
+import com.campus.notes.common.ApiResponse;
+import com.campus.notes.common.BusinessException;
+import com.campus.notes.common.ErrorCode;
+import com.campus.notes.note.dto.CreateNoteRequest;
+import com.campus.notes.note.dto.NoteDeleteResponse;
+import com.campus.notes.note.dto.NoteDetailResponse;
+import com.campus.notes.note.dto.NoteListResponse;
+import com.campus.notes.note.dto.NoteSaveResponse;
+import com.campus.notes.note.dto.UpdateNoteRequest;
+
+import jakarta.validation.Valid;
+
+@RestController
+@RequestMapping("/api/notes")
+public class NoteController {
+
+    private final NoteService noteService;
+
+    public NoteController(NoteService noteService) {
+        this.noteService = noteService;
+    }
+
+    @GetMapping
+    public ApiResponse<NoteListResponse> list(
+            @AuthenticationPrincipal AuthUser authUser,
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "folderId", required = false) Long folderId,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
+        return ApiResponse.ok(noteService.list(
+                currentUserId(authUser), keyword, folderId, page, pageSize));
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<NoteSaveResponse>> create(
+            @AuthenticationPrincipal AuthUser authUser,
+            @Valid @RequestBody CreateNoteRequest request) {
+        NoteSaveResponse note = noteService.create(currentUserId(authUser), request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(note));
+    }
+
+    @PutMapping("/{noteId}")
+    public ApiResponse<NoteSaveResponse> update(
+            @AuthenticationPrincipal AuthUser authUser,
+            @PathVariable("noteId") Long noteId,
+            @Valid @RequestBody UpdateNoteRequest request) {
+        return ApiResponse.ok(noteService.update(currentUserId(authUser), noteId, request));
+    }
+
+    @GetMapping("/{noteId}")
+    public ApiResponse<NoteDetailResponse> get(
+            @AuthenticationPrincipal AuthUser authUser,
+            @PathVariable("noteId") Long noteId) {
+        return ApiResponse.ok(noteService.get(currentUserId(authUser), noteId));
+    }
+
+    @DeleteMapping("/{noteId}")
+    public ApiResponse<NoteDeleteResponse> delete(
+            @AuthenticationPrincipal AuthUser authUser,
+            @PathVariable("noteId") Long noteId,
+            @RequestParam(name = "version") int version) {
+        return ApiResponse.ok(noteService.delete(currentUserId(authUser), noteId, version));
+    }
+
+    private static Long currentUserId(AuthUser authUser) {
+        if (authUser == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        return authUser.userId();
+    }
+}
