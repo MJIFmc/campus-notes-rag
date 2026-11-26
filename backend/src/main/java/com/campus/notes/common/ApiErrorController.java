@@ -17,7 +17,7 @@ public class ApiErrorController implements ErrorController {
     @RequestMapping("/error")
     public ResponseEntity<ApiResponse<Void>> error(HttpServletRequest request) {
         int status = resolveStatus(request);
-        ErrorCode code = mapStatus(status);
+        ErrorCode code = ErrorCode.fromStatus(status);
         String requestId = resolveRequestId(request);
         return ResponseEntity.status(status)
                 .header(RequestIdFilter.HEADER, requestId)
@@ -35,17 +35,5 @@ public class ApiErrorController implements ErrorController {
             return requestId;
         }
         return UUID.randomUUID().toString();
-    }
-
-    private static ErrorCode mapStatus(int status) {
-        return switch (status) {
-            case 400 -> ErrorCode.PARAM_INVALID;
-            case 401 -> ErrorCode.UNAUTHORIZED;
-            case 403 -> ErrorCode.FORBIDDEN;
-            case 404 -> ErrorCode.RESOURCE_NOT_FOUND;
-            case 405 -> ErrorCode.METHOD_NOT_ALLOWED;
-            case 409 -> ErrorCode.USERNAME_EXISTS;
-            default -> ErrorCode.INTERNAL_ERROR;
-        };
     }
 }

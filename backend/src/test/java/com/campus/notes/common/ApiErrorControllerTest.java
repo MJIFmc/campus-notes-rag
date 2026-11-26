@@ -33,6 +33,62 @@ class ApiErrorControllerTest {
     }
 
     @Test
+    void maps409ToGenericConflict() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 409);
+
+        var response = new ApiErrorController().error(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().code()).isEqualTo("CONFLICT");
+        assertThat(response.getBody().message()).isEqualTo(ErrorCode.CONFLICT.getDefaultMessage());
+    }
+
+    @Test
+    void maps401ToUnauthorized() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 401);
+
+        var response = new ApiErrorController().error(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody().code()).isEqualTo("UNAUTHORIZED");
+    }
+
+    @Test
+    void maps403ToForbidden() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 403);
+
+        var response = new ApiErrorController().error(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody().code()).isEqualTo("FORBIDDEN");
+    }
+
+    @Test
+    void mapsUnknownClientErrorToParamInvalid() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 418);
+
+        var response = new ApiErrorController().error(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.I_AM_A_TEAPOT);
+        assertThat(response.getBody().code()).isEqualTo("PARAM_INVALID");
+    }
+
+    @Test
+    void mapsServerErrorToInternalError() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
+
+        var response = new ApiErrorController().error(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
+    }
+
+    @Test
     void reusesRequestIdAttributeForBodyAndHeader() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 404);

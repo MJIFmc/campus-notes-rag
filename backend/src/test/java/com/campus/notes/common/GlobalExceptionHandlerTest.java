@@ -85,6 +85,45 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void responseStatusExceptionNotFoundMapsToResourceNotFound() {
+        ResponseEntity<ApiResponse<Void>> response = handler.handleResponseStatus(
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "笔记不存在"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody().code()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(response.getBody().message()).isEqualTo("笔记不存在");
+    }
+
+    @Test
+    void responseStatusExceptionForbiddenMapsToForbidden() {
+        ResponseEntity<ApiResponse<Void>> response = handler.handleResponseStatus(
+                new ResponseStatusException(HttpStatus.FORBIDDEN));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody().code()).isEqualTo("FORBIDDEN");
+        assertThat(response.getBody().message()).isEqualTo(ErrorCode.FORBIDDEN.getDefaultMessage());
+    }
+
+    @Test
+    void responseStatusExceptionUnauthorizedMapsToUnauthorized() {
+        ResponseEntity<ApiResponse<Void>> response = handler.handleResponseStatus(
+                new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody().code()).isEqualTo("UNAUTHORIZED");
+    }
+
+    @Test
+    void responseStatusExceptionConflictMapsToConflict() {
+        ResponseEntity<ApiResponse<Void>> response = handler.handleResponseStatus(
+                new ResponseStatusException(HttpStatus.CONFLICT));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().code()).isEqualTo("CONFLICT");
+        assertThat(response.getBody().message()).isEqualTo(ErrorCode.CONFLICT.getDefaultMessage());
+    }
+
+    @Test
     void responseStatusExceptionWithServerStatusMapsTo500() {
         ResponseEntity<ApiResponse<Void>> response = handler.handleResponseStatus(
                 new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "down"));

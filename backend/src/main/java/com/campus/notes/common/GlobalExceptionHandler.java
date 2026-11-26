@@ -79,11 +79,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleResponseStatus(ResponseStatusException ex) {
         HttpStatusCode status = ex.getStatusCode();
         if (status.is4xxClientError()) {
+            ErrorCode code = ErrorCode.fromStatus(status.value());
             String message = ex.getReason() != null
                     ? ex.getReason()
-                    : ErrorCode.PARAM_INVALID.getDefaultMessage();
+                    : code.getDefaultMessage();
             return ResponseEntity.status(status)
-                    .body(ApiResponse.fail(ErrorCode.PARAM_INVALID, message));
+                    .body(ApiResponse.fail(code, message));
         }
         log.error("Response status exception, requestId={}", MDC.get(RequestIdFilter.MDC_KEY), ex);
         return fail(ErrorCode.INTERNAL_ERROR);
