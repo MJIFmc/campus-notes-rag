@@ -77,6 +77,48 @@ function emitDelete(
   wrapper.findComponent(NoteEditorStub).vm.$emit('delete', payload)
 }
 
+describe('NotesView workspace load', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('opens the first note after loading the workspace when nothing is selected', async () => {
+    vi.mocked(listNotes).mockResolvedValue({
+      items: [{ noteId: 'n1', title: '极限', updatedAt: '2026-11-26T12:00:00', version: 3 }],
+      total: 1,
+      page: 1,
+    })
+    const store = useNotesStore()
+    const openNote = vi.spyOn(store, 'openNote').mockResolvedValue(noteA)
+
+    mountView()
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(openNote).toHaveBeenCalledWith('n1')
+  })
+
+  it('does not open a note when the workspace has no notes', async () => {
+    const store = useNotesStore()
+    const openNote = vi.spyOn(store, 'openNote')
+
+    mountView()
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(openNote).not.toHaveBeenCalled()
+  })
+})
+
 describe('NotesView delete flow', () => {
   beforeEach(() => {
     vi.restoreAllMocks()

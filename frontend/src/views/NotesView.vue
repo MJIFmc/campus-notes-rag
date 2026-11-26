@@ -178,7 +178,13 @@ async function handleLogout() {
 }
 
 onMounted(async () => {
-  await runNotesAction(() => notes.loadWorkspace())
+  await runNotesAction(async () => {
+    await notes.loadWorkspace()
+    const first = notes.notes[0]
+    if (!notes.selectedNote && first) {
+      await notes.openNote(first.noteId)
+    }
+  })
 })
 </script>
 
