@@ -34,6 +34,14 @@ class AuthSecurityIntegrationTest {
     }
 
     @Test
+    void notesWithoutTokenReturns401Unauthorized() throws Exception {
+        mockMvc.perform(get("/api/notes"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+
+    @Test
     void registerIsPublicAndReturns201() throws Exception {
         String username = "it_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
 
