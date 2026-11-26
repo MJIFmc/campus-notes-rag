@@ -31,4 +31,29 @@ class ApiErrorControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
         assertThat(response.getBody().code()).isEqualTo("METHOD_NOT_ALLOWED");
     }
+
+    @Test
+    void reusesRequestIdAttributeForBodyAndHeader() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 404);
+        request.setAttribute(RequestIdFilter.MDC_KEY, "request-id-from-filter");
+
+        var response = new ApiErrorController().error(request);
+
+        assertThat(response.getBody().requestId()).isEqualTo("request-id-from-filter");
+        assertThat(response.getHeaders().getFirst(RequestIdFilter.HEADER))
+                .isEqualTo("request-id-from-filter");
+    }
+
+    @Test
+    void generatesMatchingRequestIdWhenAttributeMissing() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 500);
+
+        var response = new ApiErrorController().error(request);
+
+        assertThat(response.getBody().requestId()).isNotBlank();
+        assertThat(response.getHeaders().getFirst(RequestIdFilter.HEADER))
+                .isEqualTo(response.getBody().requestId());
+    }
 }
