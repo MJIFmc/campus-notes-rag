@@ -50,6 +50,14 @@ function mockWorkspace() {
   vi.mocked(listNotes).mockResolvedValue({ items: [summary], total: 1, page: 1 })
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
 describe('notes store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -116,6 +124,50 @@ describe('notes store', () => {
     await expect(store.loadNotes()).rejects.toThrow('list failed')
 
     expect(store.loading).toBe(false)
+  })
+
+  it('ignores a stale list response that resolves after the latest one', async () => {
+    const stale = deferred<NoteList>()
+    const latest = deferred<NoteList>()
+    vi.mocked(listNotes).mockReturnValueOnce(stale.promise).mockReturnValueOnce(latest.promise)
+    const store = useNotesStore()
+    const staleLoad = store.loadNotes()
+    store.page = 2
+    const latestLoad = store.loadNotes()
+
+    const current: NoteSummary = { ...summary, noteId: 'n2', title: '积分' }
+    latest.resolve({ items: [current], total: 7, page: 2 })
+    await latestLoad
+
+    expect(store.notes).toEqual([current])
+    expect(store.total).toBe(7)
+    expect(store.page).toBe(2)
+
+    stale.resolve({ items: [summary], total: 1, page: 1 })
+    await staleLoad
+
+    expect(store.notes).toEqual([current])
+    expect(store.total).toBe(7)
+    expect(store.page).toBe(2)
+    expect(store.loading).toBe(false)
+  })
+
+  it('keeps loading until the latest overlapping list request finishes', async () => {
+    const first = deferred<NoteList>()
+    const second = deferred<NoteList>()
+    vi.mocked(listNotes).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const store = useNotesStore()
+    const firstLoad = store.loadNotes()
+    const secondLoad = store.loadNotes()
+
+    first.resolve({ items: [], total: 0, page: 1 })
+    await firstLoad
+    expect(store.loading).toBe(true)
+
+    second.resolve({ items: [summary], total: 1, page: 1 })
+    await secondLoad
+    expect(store.loading).toBe(false)
+    expect(store.notes).toEqual([summary])
   })
 
   it('selectFolder clears the tag filter and resets the page', async () => {
@@ -254,6 +306,27 @@ describe('notes store', () => {
 
     expect(getNote).toHaveBeenCalledWith('n1')
     expect(store.selectedNote).toEqual(detail)
+  })
+
+  it('ignores a stale note detail that resolves after a newer selection', async () => {
+    const stale = deferred<NoteDetail>()
+    const latest = deferred<NoteDetail>()
+    vi.mocked(getNote).mockReturnValueOnce(stale.promise).mockReturnValueOnce(latest.promise)
+    const store = useNotesStore()
+
+    const staleOpen = store.openNote('n1')
+    const latestOpen = store.openNote('n2')
+    const current: NoteDetail = { ...detail, noteId: 'n2', title: '积分' }
+    latest.resolve(current)
+    await latestOpen
+
+    expect(store.selectedNote).toEqual(current)
+
+    const previous: NoteDetail = { ...detail, noteId: 'n1', title: '极限' }
+    stale.resolve(previous)
+    await expect(staleOpen).resolves.toEqual(previous)
+
+    expect(store.selectedNote).toEqual(current)
   })
 
   it('createNote creates an untitled note in the current folder then opens it', async () => {

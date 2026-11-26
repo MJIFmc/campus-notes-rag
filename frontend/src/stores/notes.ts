@@ -26,8 +26,26 @@ export const useNotesStore = defineStore('notes', () => {
   const selectedNote = ref<NoteDetail | null>(null)
   const loading = ref(false)
 
-  async function loadNotes() {
+  let latestListRequest = 0
+  let latestOpenRequest = 0
+  let pendingLoads = 0
+
+  function beginLoading() {
+    pendingLoads += 1
     loading.value = true
+  }
+
+  function endLoading() {
+    pendingLoads -= 1
+    if (pendingLoads <= 0) {
+      pendingLoads = 0
+      loading.value = false
+    }
+  }
+
+  async function loadNotes() {
+    const requestId = ++latestListRequest
+    beginLoading()
     try {
       const result = await listNotes({
         keyword: keyword.value.trim() || undefined,
@@ -36,23 +54,24 @@ export const useNotesStore = defineStore('notes', () => {
         page: page.value,
         pageSize: pageSize.value,
       })
+      if (requestId !== latestListRequest) return
       notes.value = result.items
       total.value = result.total
       page.value = result.page
     } finally {
-      loading.value = false
+      endLoading()
     }
   }
 
   async function loadWorkspace() {
-    loading.value = true
+    beginLoading()
     try {
       const [folderResult, tagResult] = await Promise.all([listFolders(), listTags()])
       folders.value = folderResult.items
       tags.value = tagResult.items
       await loadNotes()
     } finally {
-      loading.value = false
+      endLoading()
     }
   }
 
@@ -89,8 +108,9 @@ export const useNotesStore = defineStore('notes', () => {
   }
 
   async function openNote(id: string) {
+    const requestId = ++latestOpenRequest
     const note = await getNote(id)
-    selectedNote.value = note
+    if (requestId === latestOpenRequest) selectedNote.value = note
     return note
   }
 
