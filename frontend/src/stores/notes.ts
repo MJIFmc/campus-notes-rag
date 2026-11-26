@@ -1,0 +1,170 @@
+import { ref } from 'vue'
+import { defineStore } from 'pinia'
+import {
+  createFolder as createFolderApi,
+  createNote as createNoteApi,
+  createTag as createTagApi,
+  deleteNote as deleteNoteApi,
+  getNote,
+  listFolders,
+  listNotes,
+  listTags,
+  updateNote,
+} from '@/api/notes'
+import type { Folder, NoteDetail, NoteSummary, Tag } from '@/api/notes'
+
+export const useNotesStore = defineStore('notes', () => {
+  const folders = ref<Folder[]>([])
+  const tags = ref<Tag[]>([])
+  const notes = ref<NoteSummary[]>([])
+  const total = ref(0)
+  const page = ref(1)
+  const pageSize = ref(20)
+  const keyword = ref('')
+  const folderId = ref<string | null>(null)
+  const tagId = ref<string | null>(null)
+  const selectedNote = ref<NoteDetail | null>(null)
+  const loading = ref(false)
+
+  async function loadNotes() {
+    loading.value = true
+    try {
+      const result = await listNotes({
+        keyword: keyword.value.trim() || undefined,
+        folderId: folderId.value ?? undefined,
+        tagId: tagId.value ?? undefined,
+        page: page.value,
+        pageSize: pageSize.value,
+      })
+      notes.value = result.items
+      total.value = result.total
+      page.value = result.page
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function loadWorkspace() {
+    loading.value = true
+    try {
+      const [folderResult, tagResult] = await Promise.all([listFolders(), listTags()])
+      folders.value = folderResult.items
+      tags.value = tagResult.items
+      await loadNotes()
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function selectAll() {
+    folderId.value = null
+    tagId.value = null
+    page.value = 1
+    await loadNotes()
+  }
+
+  async function selectFolder(id: string | null) {
+    folderId.value = id
+    tagId.value = null
+    page.value = 1
+    await loadNotes()
+  }
+
+  async function selectTag(id: string | null) {
+    tagId.value = id
+    folderId.value = null
+    page.value = 1
+    await loadNotes()
+  }
+
+  async function setKeyword(value: string) {
+    keyword.value = value.trim()
+    page.value = 1
+    await loadNotes()
+  }
+
+  async function setPage(value: number) {
+    page.value = value
+    await loadNotes()
+  }
+
+  async function openNote(id: string) {
+    const note = await getNote(id)
+    selectedNote.value = note
+    return note
+  }
+
+  async function createNote() {
+    const saved = await createNoteApi({
+      title: '未命名笔记',
+      contentMd: '',
+      folderId: folderId.value,
+      tagIds: [],
+    })
+    await loadNotes()
+    return openNote(saved.noteId)
+  }
+
+  async function saveNote() {
+    const current = selectedNote.value
+    if (!current) throw new Error('未选择笔记')
+    const saved = await updateNote(current.noteId, {
+      title: current.title,
+      contentMd: current.contentMd,
+      folderId: current.folderId,
+      tagIds: current.tags.map((tag) => tag.tagId),
+      version: current.version,
+    })
+    await loadNotes()
+    return openNote(saved.noteId)
+  }
+
+  async function deleteNote() {
+    const current = selectedNote.value
+    if (!current) throw new Error('未选择笔记')
+    await deleteNoteApi(current.noteId, current.version)
+    selectedNote.value = null
+    await loadNotes()
+  }
+
+  async function createFolder(name: string) {
+    const created = await createFolderApi({ name, parentId: folderId.value })
+    const result = await listFolders()
+    folders.value = result.items
+    return created
+  }
+
+  async function createTag(name: string) {
+    const created = await createTagApi({ name })
+    const result = await listTags()
+    tags.value = result.items
+    return created
+  }
+
+  return {
+    folders,
+    tags,
+    notes,
+    total,
+    page,
+    pageSize,
+    keyword,
+    folderId,
+    tagId,
+    selectedNote,
+    loading,
+    loadWorkspace,
+    loadNotes,
+    selectAll,
+    selectFolder,
+    selectTag,
+    setKeyword,
+    setPage,
+    openNote,
+    createNote,
+    saveNote,
+    deleteNote,
+    createFolder,
+    createTag,
+  }
+})
