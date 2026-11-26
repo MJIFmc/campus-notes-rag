@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import FolderSidebar from '@/components/FolderSidebar.vue'
+import NoteListPanel from '@/components/NoteListPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 
@@ -12,6 +13,7 @@ const router = useRouter()
 
 const username = computed(() => auth.user?.username ?? '')
 const role = computed(() => auth.user?.role ?? '')
+const selectedNoteId = computed(() => notes.selectedNote?.noteId ?? null)
 
 function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请稍后重试'
@@ -52,6 +54,22 @@ async function handleSelectFolder(folderId: string) {
 
 async function handleSelectTag(tagId: string) {
   await runNotesAction(() => notes.selectTag(tagId))
+}
+
+async function handleSearch(keyword: string) {
+  await runNotesAction(() => notes.setKeyword(keyword))
+}
+
+async function handleNewNote() {
+  await runNotesAction(() => notes.createNote())
+}
+
+async function handleSelectNote(noteId: string) {
+  await runNotesAction(() => notes.openNote(noteId))
+}
+
+async function handlePageChange(page: number) {
+  await runNotesAction(() => notes.setPage(page))
 }
 
 async function handleCreateFolder(parentId: string | null) {
@@ -107,10 +125,19 @@ onMounted(async () => {
     />
 
     <section class="note-list-panel">
-      <div class="panel-placeholder">
-        <h2 class="placeholder-title">笔记列表</h2>
-        <p class="placeholder-hint">笔记列表将在 Task 4 中实现。</p>
-      </div>
+      <NoteListPanel
+        :notes="notes.notes"
+        :total="notes.total"
+        :page="notes.page"
+        :page-size="notes.pageSize"
+        :keyword="notes.keyword"
+        :selected-note-id="selectedNoteId"
+        :loading="notes.loading"
+        @search="handleSearch"
+        @new-note="handleNewNote"
+        @select-note="handleSelectNote"
+        @page-change="handlePageChange"
+      />
     </section>
 
     <section class="note-editor-panel">
@@ -133,7 +160,8 @@ onMounted(async () => {
   display: flex;
   flex: 0 0 300px;
   width: 300px;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
   background: var(--el-bg-color, #fff);
   border-right: 1px solid var(--el-border-color-lighter);
 }
