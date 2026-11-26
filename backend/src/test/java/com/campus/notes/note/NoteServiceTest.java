@@ -461,7 +461,7 @@ class NoteServiceTest {
         });
         when(noteMapper.selectPage(any(Page.class), any())).thenReturn(page);
 
-        NoteListResponse response = noteService.list(USER_ID, "  alpha  ", 5L, 2, 2);
+        NoteListResponse response = noteService.list(USER_ID, "  alpha  ", 5L, null, 2, 2);
 
         assertThat(response.page()).isEqualTo(2);
         assertThat(response.total()).isEqualTo(5);
@@ -492,7 +492,7 @@ class NoteServiceTest {
         page.setRecords(List.of());
         when(noteMapper.selectPage(any(Page.class), any())).thenReturn(page);
 
-        noteService.list(USER_ID, null, null, 1, 20);
+        noteService.list(USER_ID, null, null, null, 1, 20);
 
         ArgumentCaptor<LambdaQueryWrapper<Note>> wrapperCaptor =
                 ArgumentCaptor.forClass(LambdaQueryWrapper.class);
@@ -514,7 +514,7 @@ class NoteServiceTest {
         page.setRecords(List.of(note(7L, 1)));
         when(noteMapper.selectPage(any(Page.class), any())).thenReturn(page);
 
-        NoteListResponse response = noteService.list(USER_ID, null, null, 1, 20);
+        NoteListResponse response = noteService.list(USER_ID, null, null, null, 1, 20);
 
         assertThat(response.page()).isEqualTo(1);
         assertThat(response.total()).isEqualTo(1);
@@ -532,13 +532,13 @@ class NoteServiceTest {
 
     @Test
     void listRejectsInvalidPaging() {
-        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, 0, 20))
+        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, null, 0, 20))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
-        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, 1, 0))
+        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, null, 1, 0))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
-        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, 1, 101))
+        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, null, 1, 101))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
 
@@ -547,7 +547,7 @@ class NoteServiceTest {
 
     @Test
     void listRejectsKeywordLongerThanHundredChars() {
-        assertThatThrownBy(() -> noteService.list(USER_ID, "k".repeat(101), null, 1, 20))
+        assertThatThrownBy(() -> noteService.list(USER_ID, "k".repeat(101), null, null, 1, 20))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
 
@@ -559,10 +559,85 @@ class NoteServiceTest {
     void listRejectsForeignFolder() {
         when(folderMapper.selectById(5L)).thenReturn(folder(5L, 99L));
 
-        assertThatThrownBy(() -> noteService.list(USER_ID, null, 5L, 1, 20))
+        assertThatThrownBy(() -> noteService.list(USER_ID, null, 5L, null, 1, 20))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
 
+        verify(noteMapper, never()).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    void listRejectsForeignTag() {
+        when(tagMapper.selectById(5L)).thenReturn(tag(5L, 99L, "theirs"));
+
+        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, 5L, 1, 20))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+
+        verify(noteMapper, never()).selectPage(any(Page.class), any());
+        verify(noteTagMapper, never()).selectList(any());
+    }
+
+    @Test
+    void listRejectsMissingTag() {
+        when(tagMapper.selectById(5L)).thenReturn(null);
+
+        assertThatThrownBy(() -> noteService.list(USER_ID, null, null, 5L, 1, 20))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+
+        verify(noteMapper, never()).selectPage(any(Page.class), any());
+        verify(noteTagMapper, never()).selectList(any());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void listFiltersByOwnedTag() {
+        when(tagMapper.selectById(5L)).thenReturn(tag(5L, USER_ID, "java"));
+        when(noteTagMapper.selectList(any())).thenReturn(List.of(
+                noteTag(7L, 5L),
+                noteTag(8L, 5L)));
+        Page<Note> page = new Page<>(1, 20);
+        page.setTotal(2);
+        page.setRecords(List.of(note(7L, 2), note(8L, 1)));
+        when(noteMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        NoteListResponse response = noteService.list(USER_ID, null, null, 5L, 1, 20);
+
+        assertThat(response.page()).isEqualTo(1);
+        assertThat(response.total()).isEqualTo(2);
+        assertThat(response.items()).extracting(NoteSummaryResponse::noteId)
+                .containsExactly(7L, 8L);
+
+        ArgumentCaptor<LambdaQueryWrapper<NoteTag>> noteTagCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(noteTagMapper).selectList(noteTagCaptor.capture());
+        assertThat(noteTagCaptor.getValue().getSqlSegment()).contains("tag_id");
+        assertThat(noteTagCaptor.getValue().getParamNameValuePairs().values())
+                .containsExactly(5L);
+
+        ArgumentCaptor<LambdaQueryWrapper<Note>> wrapperCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(noteMapper).selectPage(any(Page.class), wrapperCaptor.capture());
+        LambdaQueryWrapper<Note> wrapper = wrapperCaptor.getValue();
+        assertThat(wrapper.getSqlSegment())
+                .contains("user_id")
+                .contains("is_deleted")
+                .contains("note_id IN");
+        assertThat(wrapper.getParamNameValuePairs().values())
+                .contains(USER_ID, 7L, 8L);
+    }
+
+    @Test
+    void listReturnsEmptyWhenTagHasNoNotes() {
+        when(tagMapper.selectById(5L)).thenReturn(tag(5L, USER_ID, "java"));
+        when(noteTagMapper.selectList(any())).thenReturn(List.of());
+
+        NoteListResponse response = noteService.list(USER_ID, null, null, 5L, 2, 20);
+
+        assertThat(response.items()).isEmpty();
+        assertThat(response.total()).isZero();
+        assertThat(response.page()).isEqualTo(2);
         verify(noteMapper, never()).selectPage(any(Page.class), any());
     }
 

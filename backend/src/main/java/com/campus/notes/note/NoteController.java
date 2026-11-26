@@ -41,10 +41,11 @@ public class NoteController {
             @AuthenticationPrincipal AuthUser authUser,
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "folderId", required = false) Long folderId,
+            @RequestParam(name = "tagId", required = false) Long tagId,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
         return ApiResponse.ok(noteService.list(
-                currentUserId(authUser), keyword, folderId, page, pageSize));
+                currentUserId(authUser), keyword, folderId, tagId, page, pageSize));
     }
 
     @PostMapping

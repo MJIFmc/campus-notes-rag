@@ -174,8 +174,8 @@ public class NoteService {
                 toTagResponses(noteTags));
     }
 
-    public NoteListResponse list(Long userId, String keyword, Long folderId, int page,
-                                 int pageSize) {
+    public NoteListResponse list(Long userId, String keyword, Long folderId, Long tagId,
+                                 int page, int pageSize) {
         if (page < 1 || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
             throw new BusinessException(ErrorCode.PARAM_INVALID);
         }
@@ -183,12 +183,27 @@ public class NoteService {
             requireOwnedFolder(userId, folderId);
         }
         String normalizedKeyword = normalizeKeyword(keyword);
+        List<Long> taggedNoteIds = null;
+        if (tagId != null) {
+            requireOwnedTag(userId, tagId);
+            taggedNoteIds = noteTagMapper.selectList(
+                    Wrappers.<NoteTag>lambdaQuery().eq(NoteTag::getTagId, tagId))
+                    .stream()
+                    .map(NoteTag::getNoteId)
+                    .toList();
+            if (taggedNoteIds.isEmpty()) {
+                return new NoteListResponse(List.of(), 0L, page);
+            }
+        }
 
         LambdaQueryWrapper<Note> query = Wrappers.<Note>lambdaQuery()
                 .eq(Note::getUserId, userId)
                 .eq(Note::getIsDeleted, false);
         if (folderId != null) {
             query.eq(Note::getFolderId, folderId);
+        }
+        if (taggedNoteIds != null) {
+            query.in(Note::getNoteId, taggedNoteIds);
         }
         if (normalizedKeyword != null) {
             query.and(nested -> nested
@@ -224,6 +239,13 @@ public class NoteService {
     private void requireOwnedFolder(Long userId, Long folderId) {
         Folder folder = folderMapper.selectById(folderId);
         if (folder == null || !userId.equals(folder.getUserId())) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+    }
+
+    private void requireOwnedTag(Long userId, Long tagId) {
+        Tag tag = tagMapper.selectById(tagId);
+        if (tag == null || !userId.equals(tag.getUserId())) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
     }

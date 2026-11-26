@@ -75,7 +75,7 @@ class NotesPersistenceTest {
         Note first = createNote(user, null, "tie-first", BASE_TIME, false);
         Note second = createNote(user, null, "tie-second", BASE_TIME, false);
 
-        NoteListResponse response = noteService.list(user.getUserId(), null, null, 1, 20);
+        NoteListResponse response = noteService.list(user.getUserId(), null, null, null, 1, 20);
 
         assertThat(response.items())
                 .extracting(NoteSummaryResponse::noteId)
