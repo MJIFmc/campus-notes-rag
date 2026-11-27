@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { MdEditor } from 'md-editor-v3'
+import { MdEditor, MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { sanitizeHtml } from '@/utils/markdown'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
@@ -167,11 +167,29 @@ function handleDelete() {
         </div>
 
         <div class="editor-status">
-          <el-radio-group v-model="mode" class="editor-mode" size="small" aria-label="Markdown 视图模式">
-            <el-radio-button value="split">分栏</el-radio-button>
-            <el-radio-button value="edit">编辑</el-radio-button>
-            <el-radio-button value="preview">预览</el-radio-button>
-          </el-radio-group>
+          <el-button-group class="editor-mode" role="group" aria-label="Markdown 视图模式">
+            <el-button
+              size="small"
+              :type="mode === 'split' ? 'primary' : 'default'"
+              @click="mode = 'split'"
+            >
+              分栏
+            </el-button>
+            <el-button
+              size="small"
+              :type="mode === 'edit' ? 'primary' : 'default'"
+              @click="mode = 'edit'"
+            >
+              编辑
+            </el-button>
+            <el-button
+              size="small"
+              :type="mode === 'preview' ? 'primary' : 'default'"
+              @click="mode = 'preview'"
+            >
+              预览
+            </el-button>
+          </el-button-group>
           <el-tag v-if="dirty" size="small" type="warning">未保存</el-tag>
           <el-tag size="small" type="info">v{{ note.version }}</el-tag>
           <el-tag size="small" :type="indexStatusType">{{ note.indexStatus }}</el-tag>
@@ -179,15 +197,27 @@ function handleDelete() {
       </header>
 
       <div class="editor-body">
+        <!-- MdEditor reads `preview` only when it mounts, so split and edit
+             use separate instances (`:key`); preview is its own component. -->
+        <MdPreview
+          v-if="mode === 'preview'"
+          class="markdown-editor markdown-preview"
+          :model-value="contentMd"
+          language="zh-CN"
+          :sanitize="sanitizeHtml"
+          :no-mermaid="true"
+          :no-echarts="true"
+        />
         <MdEditor
+          v-else
+          :key="mode"
           v-model="contentMd"
           class="markdown-editor"
           language="zh-CN"
           :sanitize="sanitizeHtml"
           :no-mermaid="true"
           :no-echarts="true"
-          :preview="mode !== 'edit'"
-          :preview-only="mode === 'preview'"
+          :preview="mode === 'split'"
           :disabled="saving"
         />
       </div>
@@ -267,6 +297,10 @@ function handleDelete() {
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
+}
+
+.markdown-preview {
+  overflow: auto;
 }
 
 .editor-empty {

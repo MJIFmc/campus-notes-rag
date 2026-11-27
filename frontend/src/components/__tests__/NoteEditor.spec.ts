@@ -17,7 +17,6 @@ vi.mock('md-editor-v3', async () => {
         noMermaid: { type: Boolean, default: false },
         noEcharts: { type: Boolean, default: false },
         preview: { type: Boolean, default: true },
-        previewOnly: { type: Boolean, default: false },
         disabled: { type: Boolean, default: false },
       },
       emits: ['update:modelValue'],
@@ -29,6 +28,19 @@ vi.mock('md-editor-v3', async () => {
             onInput: (event: Event) =>
               emit('update:modelValue', (event.target as HTMLTextAreaElement).value),
           })
+      },
+    }),
+    MdPreview: defineComponent({
+      name: 'MdPreview',
+      props: {
+        modelValue: { type: String, default: '' },
+        language: { type: String, default: '' },
+        sanitize: { type: Function, default: undefined },
+        noMermaid: { type: Boolean, default: false },
+        noEcharts: { type: Boolean, default: false },
+      },
+      setup(props) {
+        return () => h('div', { class: 'md-preview-stub' }, props.modelValue)
       },
     }),
   }
@@ -115,18 +127,39 @@ describe('NoteEditor', () => {
 
   it('switches between split, edit and preview modes', async () => {
     const wrapper = mountEditor()
-    const editor = wrapper.findComponent({ name: 'MdEditor' })
-    const modeRadios = wrapper.findAll('.editor-mode input[type="radio"]')
+    let editor = wrapper.findComponent({ name: 'MdEditor' })
     expect(editor.props('preview')).toBe(true)
-    expect(editor.props('previewOnly')).toBe(false)
+    expect(wrapper.findComponent({ name: 'MdPreview' }).exists()).toBe(false)
 
-    await modeRadios[1]!.setValue(true)
+    const modeButtons = wrapper.findAll('.editor-mode button')
+
+    await modeButtons[1]!.trigger('click')
+    editor = wrapper.findComponent({ name: 'MdEditor' })
     expect(editor.props('preview')).toBe(false)
-    expect(editor.props('previewOnly')).toBe(false)
+    expect(wrapper.findComponent({ name: 'MdPreview' }).exists()).toBe(false)
 
-    await modeRadios[2]!.setValue(true)
+    await modeButtons[2]!.trigger('click')
+    expect(wrapper.findComponent({ name: 'MdEditor' }).exists()).toBe(false)
+    const preview = wrapper.findComponent({ name: 'MdPreview' })
+    expect(preview.props('modelValue')).toBe('# 极限')
+    expect(preview.props('language')).toBe('zh-CN')
+    expect(preview.props('sanitize')).toBe(sanitizeHtml)
+    expect(preview.props('noMermaid')).toBe(true)
+    expect(preview.props('noEcharts')).toBe(true)
+
+    await modeButtons[0]!.trigger('click')
+    editor = wrapper.findComponent({ name: 'MdEditor' })
     expect(editor.props('preview')).toBe(true)
-    expect(editor.props('previewOnly')).toBe(true)
+    expect(wrapper.findComponent({ name: 'MdPreview' }).exists()).toBe(false)
+  })
+
+  it('previews the current draft including unsaved edits', async () => {
+    const wrapper = mountEditor()
+
+    await wrapper.find('.md-editor-stub').setValue('## 新内容')
+    await wrapper.findAll('.editor-mode button')[2]!.trigger('click')
+
+    expect(wrapper.findComponent({ name: 'MdPreview' }).props('modelValue')).toBe('## 新内容')
   })
 
   it('lists folder and tag options', () => {
