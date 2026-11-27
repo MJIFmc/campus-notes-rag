@@ -16,6 +16,8 @@ vi.mock('md-editor-v3', async () => {
         sanitize: { type: Function, default: undefined },
         noMermaid: { type: Boolean, default: false },
         noEcharts: { type: Boolean, default: false },
+        preview: { type: Boolean, default: true },
+        previewOnly: { type: Boolean, default: false },
         disabled: { type: Boolean, default: false },
       },
       emits: ['update:modelValue'],
@@ -109,6 +111,22 @@ describe('NoteEditor', () => {
     expect(folderSelect.props('clearable')).toBe(true)
     expect(wrapper.text()).toContain('v3')
     expect(wrapper.text()).toContain('PENDING')
+  })
+
+  it('switches between split, edit and preview modes', async () => {
+    const wrapper = mountEditor()
+    const editor = wrapper.findComponent({ name: 'MdEditor' })
+    const modeRadios = wrapper.findAll('.editor-mode input[type="radio"]')
+    expect(editor.props('preview')).toBe(true)
+    expect(editor.props('previewOnly')).toBe(false)
+
+    await modeRadios[1]!.setValue(true)
+    expect(editor.props('preview')).toBe(false)
+    expect(editor.props('previewOnly')).toBe(false)
+
+    await modeRadios[2]!.setValue(true)
+    expect(editor.props('preview')).toBe(true)
+    expect(editor.props('previewOnly')).toBe(true)
   })
 
   it('lists folder and tag options', () => {

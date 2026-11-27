@@ -30,6 +30,8 @@ const title = ref('')
 const contentMd = ref('')
 const folderId = ref<string | null>(null)
 const tagIds = ref<string[]>([])
+type EditorMode = 'split' | 'edit' | 'preview'
+const mode = ref<EditorMode>('split')
 
 // The editor form is local so typing never mutates the store's selected note.
 // Reset it whenever another note is opened (or the selection is cleared).
@@ -165,6 +167,11 @@ function handleDelete() {
         </div>
 
         <div class="editor-status">
+          <el-radio-group v-model="mode" class="editor-mode" size="small" aria-label="Markdown 视图模式">
+            <el-radio-button value="split">分栏</el-radio-button>
+            <el-radio-button value="edit">编辑</el-radio-button>
+            <el-radio-button value="preview">预览</el-radio-button>
+          </el-radio-group>
           <el-tag v-if="dirty" size="small" type="warning">未保存</el-tag>
           <el-tag size="small" type="info">v{{ note.version }}</el-tag>
           <el-tag size="small" :type="indexStatusType">{{ note.indexStatus }}</el-tag>
@@ -179,6 +186,8 @@ function handleDelete() {
           :sanitize="sanitizeHtml"
           :no-mermaid="true"
           :no-echarts="true"
+          :preview="mode !== 'edit'"
+          :preview-only="mode === 'preview'"
           :disabled="saving"
         />
       </div>
@@ -238,8 +247,13 @@ function handleDelete() {
 
 .editor-status {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+}
+
+.editor-mode {
+  margin-right: auto;
 }
 
 .editor-body {
