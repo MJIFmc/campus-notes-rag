@@ -73,6 +73,12 @@ function handleSearch() {
   emit('search', searchKeyword.value)
 }
 
+function handleSearchKeydown(event: KeyboardEvent) {
+  // Enter commits an IME candidate while composing; only search after it.
+  if (event.isComposing) return
+  handleSearch()
+}
+
 function handleClear() {
   searchKeyword.value = ''
   emit('search', '')
@@ -107,7 +113,7 @@ function handleClearFilters() {
           class="search-input"
           placeholder="搜索笔记"
           clearable
-          @keyup.enter="handleSearch"
+          @keydown.enter="handleSearchKeydown"
           @clear="handleClear"
         />
         <el-button class="search-button" :icon="Search" @click="handleSearch">搜索</el-button>

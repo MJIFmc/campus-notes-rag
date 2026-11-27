@@ -189,9 +189,19 @@ describe('NoteExplorer', () => {
     const input = wrapper.find('input')
 
     await input.setValue('极限')
-    await input.trigger('keyup.enter')
+    await input.trigger('keydown.enter')
 
     expect(wrapper.emitted('search')).toEqual([['极限']])
+  })
+
+  it('does not emit search when Enter is pressed during IME composition', async () => {
+    const wrapper = mountExplorer()
+    const input = wrapper.find('input')
+
+    await input.setValue('jixian')
+    await input.trigger('keydown.enter', { isComposing: true })
+
+    expect(wrapper.emitted('search')).toBeUndefined()
   })
 
   it('emits search when the search button is clicked', async () => {
