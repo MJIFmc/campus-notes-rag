@@ -31,6 +31,7 @@ const tag: Tag = { tagId: 't1', name: 'Java' }
 const summary: NoteSummary = {
   noteId: 'n1',
   title: '极限',
+  folderId: 'f1',
   updatedAt: '2026-11-26T10:00:00',
   version: 1,
 }

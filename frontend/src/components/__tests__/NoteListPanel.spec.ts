@@ -5,8 +5,8 @@ import NoteListPanel from '@/components/NoteListPanel.vue'
 import type { NoteSummary } from '@/api/notes'
 
 const noteList: NoteSummary[] = [
-  { noteId: 'n1', title: '极限', updatedAt: '2026-11-26T10:00:00', version: 1 },
-  { noteId: 'n2', title: '积分', updatedAt: '2026-11-25T09:30:00', version: 2 },
+  { noteId: 'n1', title: '极限', folderId: null, updatedAt: '2026-11-26T10:00:00', version: 1 },
+  { noteId: 'n2', title: '积分', folderId: null, updatedAt: '2026-11-25T09:30:00', version: 2 },
 ]
 
 interface PanelProps {
@@ -60,7 +60,7 @@ describe('NoteListPanel', () => {
 
   it('keeps the raw value when updatedAt is not a valid date', () => {
     const wrapper = mountPanel({
-      notes: [{ noteId: 'n3', title: '草稿', updatedAt: 'not-a-date', version: 1 }],
+      notes: [{ noteId: 'n3', title: '草稿', folderId: null, updatedAt: 'not-a-date', version: 1 }],
       total: 1,
     })
 

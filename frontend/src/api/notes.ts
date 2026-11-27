@@ -14,6 +14,7 @@ export interface Folder {
 export interface NoteSummary {
   noteId: string
   title: string
+  folderId: string | null
   updatedAt: string
   version: number
 }

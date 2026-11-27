@@ -23,7 +23,9 @@ vi.mock('@/api/http', () => ({
 }))
 
 const noteList: NoteList = {
-  items: [{ noteId: '1', title: '极限', updatedAt: '2026-11-26T10:00:00', version: 2 }],
+  items: [
+    { noteId: '1', title: '极限', folderId: '2', updatedAt: '2026-11-26T10:00:00', version: 2 },
+  ],
   total: 1,
   page: 1,
 }

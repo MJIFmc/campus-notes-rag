@@ -120,7 +120,15 @@ describe('NotesView workspace load', () => {
 
   it('opens the first note after loading the workspace when nothing is selected', async () => {
     vi.mocked(listNotes).mockResolvedValue({
-      items: [{ noteId: 'n1', title: '极限', updatedAt: '2026-11-26T12:00:00', version: 3 }],
+      items: [
+        {
+          noteId: 'n1',
+          title: '极限',
+          folderId: null,
+          updatedAt: '2026-11-26T12:00:00',
+          version: 3,
+        },
+      ],
       total: 1,
       page: 1,
     })
