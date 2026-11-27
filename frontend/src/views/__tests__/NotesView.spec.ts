@@ -57,19 +57,33 @@ const NoteEditorStub = defineComponent({
   render: () => h('div', { class: 'note-editor-stub' }),
 })
 
-const NoteListPanelStub = defineComponent({
-  name: 'NoteListPanel',
+const NoteExplorerStub = defineComponent({
+  name: 'NoteExplorer',
   props: {
+    folders: { type: Array, default: () => [] },
+    tags: { type: Array, default: () => [] },
     notes: { type: Array, default: () => [] },
     total: { type: Number, default: 0 },
-    page: { type: Number, default: 1 },
-    pageSize: { type: Number, default: 20 },
-    keyword: { type: String, default: '' },
+    selectedFolderId: { type: String, default: null },
+    selectedTagId: { type: String, default: null },
     selectedNoteId: { type: String, default: null },
+    keyword: { type: String, default: '' },
+    username: { type: String, default: '' },
+    role: { type: String, default: '' },
     loading: { type: Boolean, default: false },
   },
-  emits: ['search', 'new-note', 'select-note', 'page-change'],
-  render: () => h('div', { class: 'note-list-panel-stub' }),
+  emits: [
+    'reset-navigation',
+    'select-folder',
+    'select-tag',
+    'select-note',
+    'search',
+    'new-note',
+    'create-folder',
+    'create-tag',
+    'logout',
+  ],
+  render: () => h('div', { class: 'note-explorer-stub' }),
 })
 
 let pinia: Pinia
@@ -79,8 +93,7 @@ function mountView() {
     global: {
       plugins: [pinia],
       stubs: {
-        FolderSidebar: true,
-        NoteListPanel: NoteListPanelStub,
+        NoteExplorer: NoteExplorerStub,
         NoteEditor: NoteEditorStub,
       },
     },
@@ -99,11 +112,31 @@ function emitDirty(wrapper: ReturnType<typeof mountView>, dirty: boolean) {
 }
 
 function emitSelectNote(wrapper: ReturnType<typeof mountView>, noteId: string) {
-  wrapper.findComponent(NoteListPanelStub).vm.$emit('select-note', noteId)
+  wrapper.findComponent(NoteExplorerStub).vm.$emit('select-note', noteId)
 }
 
 function emitNewNote(wrapper: ReturnType<typeof mountView>) {
-  wrapper.findComponent(NoteListPanelStub).vm.$emit('new-note')
+  wrapper.findComponent(NoteExplorerStub).vm.$emit('new-note')
+}
+
+function emitResetNavigation(wrapper: ReturnType<typeof mountView>) {
+  wrapper.findComponent(NoteExplorerStub).vm.$emit('reset-navigation')
+}
+
+function emitSelectFolder(wrapper: ReturnType<typeof mountView>, folderId: string) {
+  wrapper.findComponent(NoteExplorerStub).vm.$emit('select-folder', folderId)
+}
+
+function emitSelectTag(wrapper: ReturnType<typeof mountView>, tagId: string) {
+  wrapper.findComponent(NoteExplorerStub).vm.$emit('select-tag', tagId)
+}
+
+function emitSearch(wrapper: ReturnType<typeof mountView>, keyword: string) {
+  wrapper.findComponent(NoteExplorerStub).vm.$emit('search', keyword)
+}
+
+function emitCreateFolder(wrapper: ReturnType<typeof mountView>) {
+  wrapper.findComponent(NoteExplorerStub).vm.$emit('create-folder')
 }
 
 describe('NotesView workspace load', () => {
@@ -153,6 +186,106 @@ describe('NotesView workspace load', () => {
     await flushPromises()
 
     expect(openNote).not.toHaveBeenCalled()
+  })
+})
+
+describe('NotesView explorer navigation', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.mocked(listFolders).mockResolvedValue({ items: [] })
+    vi.mocked(listTags).mockResolvedValue({ items: [] })
+    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.spyOn(ElMessageBox, 'prompt')
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: vi.fn() })
+    vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+  })
+
+  it('resets navigation when the explorer asks for all notes', async () => {
+    const store = useNotesStore()
+    const resetNavigation = vi.spyOn(store, 'resetNavigation').mockResolvedValue(undefined)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitResetNavigation(wrapper)
+    await flushPromises()
+
+    expect(resetNavigation).toHaveBeenCalled()
+  })
+
+  it('selects a folder in the store', async () => {
+    const store = useNotesStore()
+    const selectFolder = vi.spyOn(store, 'selectFolder').mockResolvedValue(undefined)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitSelectFolder(wrapper, 'f1')
+    await flushPromises()
+
+    expect(selectFolder).toHaveBeenCalledWith('f1')
+  })
+
+  it('selects a tag in the store', async () => {
+    const store = useNotesStore()
+    const selectTag = vi.spyOn(store, 'selectTag').mockResolvedValue(undefined)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitSelectTag(wrapper, 't1')
+    await flushPromises()
+
+    expect(selectTag).toHaveBeenCalledWith('t1')
+  })
+
+  it('searches with the emitted keyword', async () => {
+    const store = useNotesStore()
+    const setKeyword = vi.spyOn(store, 'setKeyword').mockResolvedValue(undefined)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitSearch(wrapper, '极限')
+    await flushPromises()
+
+    expect(setKeyword).toHaveBeenCalledWith('极限')
+  })
+
+  it('prompts for a folder name and creates it in the current folder', async () => {
+    const store = useNotesStore()
+    const createFolder = vi.spyOn(store, 'createFolder').mockResolvedValue({
+      folderId: 'f1',
+      parentId: null,
+      name: '高数',
+    })
+    const selectFolder = vi.spyOn(store, 'selectFolder')
+    vi.mocked(ElMessageBox.prompt).mockResolvedValue({ value: '高数' } as never)
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitCreateFolder(wrapper)
+    await flushPromises()
+
+    expect(ElMessageBox.prompt).toHaveBeenCalledWith(
+      '请输入名称',
+      '新建文件夹',
+      expect.objectContaining({ inputPlaceholder: '1-50 个字符' }),
+    )
+    expect(createFolder).toHaveBeenCalledWith('高数')
+    expect(selectFolder).not.toHaveBeenCalled()
+  })
+
+  it('does not create a folder when the prompt is cancelled', async () => {
+    const store = useNotesStore()
+    const createFolder = vi.spyOn(store, 'createFolder')
+    vi.mocked(ElMessageBox.prompt).mockRejectedValue(new Error('cancel'))
+    const wrapper = mountView()
+    await flushPromises()
+
+    emitCreateFolder(wrapper)
+    await flushPromises()
+
+    expect(createFolder).not.toHaveBeenCalled()
   })
 })
 

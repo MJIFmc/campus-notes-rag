@@ -3,9 +3,8 @@ import '@/utils/markdownConfig'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import FolderSidebar from '@/components/FolderSidebar.vue'
 import NoteEditor from '@/components/NoteEditor.vue'
-import NoteListPanel from '@/components/NoteListPanel.vue'
+import NoteExplorer from '@/components/NoteExplorer.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 
@@ -62,13 +61,13 @@ async function promptName(title: string): Promise<string | null> {
 }
 
 async function handleSelectAll() {
-  // Temporary: the store now loads every note and resetNavigation restores
-  // the old "all notes" behavior. Task 6 wires this through NoteExplorer.
   await runNotesAction(() => notes.resetNavigation())
 }
 
-async function handleSelectFolder(folderId: string) {
-  await runNotesAction(() => notes.selectFolder(folderId))
+function handleSelectFolder(folderId: string) {
+  // The explorer already shows the full note tree, so selecting a folder only
+  // records the target; it does not need an API call.
+  notes.selectFolder(folderId)
 }
 
 async function handleSelectTag(tagId: string) {
@@ -163,13 +162,10 @@ async function handleDelete(payload: NoteDeletePayload) {
   }
 }
 
-async function handleCreateFolder(parentId: string | null) {
+async function handleCreateFolder() {
   const name = await promptName('新建文件夹')
   if (name === null) return
   try {
-    // The store creates folders under its current folderId, so keep it in sync
-    // with the sidebar selection before creating the child folder.
-    if (notes.folderId !== parentId) await notes.selectFolder(parentId)
     await notes.createFolder(name)
     ElMessage.success('文件夹已创建')
   } catch (error) {
@@ -206,35 +202,28 @@ onMounted(async () => {
 
 <template>
   <div class="notes-workspace">
-    <FolderSidebar
+    <NoteExplorer
       :folders="notes.folders"
       :tags="notes.tags"
+      :notes="notes.notes"
+      :total="notes.total"
       :selected-folder-id="notes.folderId"
       :selected-tag-id="notes.tagId"
+      :selected-note-id="selectedNoteId"
+      :keyword="notes.keyword"
       :username="username"
       :role="role"
-      @select-all="handleSelectAll"
+      :loading="notes.loading"
+      @reset-navigation="handleSelectAll"
       @select-folder="handleSelectFolder"
       @select-tag="handleSelectTag"
+      @select-note="handleSelectNote"
+      @search="handleSearch"
+      @new-note="handleNewNote"
       @create-folder="handleCreateFolder"
       @create-tag="handleCreateTag"
       @logout="handleLogout"
     />
-
-    <section class="note-list-panel">
-      <NoteListPanel
-        :notes="notes.notes"
-        :total="notes.total"
-        :page="1"
-        :page-size="20"
-        :keyword="notes.keyword"
-        :selected-note-id="selectedNoteId"
-        :loading="notes.loading"
-        @search="handleSearch"
-        @new-note="handleNewNote"
-        @select-note="handleSelectNote"
-      />
-    </section>
 
     <section class="note-editor-panel">
       <NoteEditor
@@ -258,13 +247,9 @@ onMounted(async () => {
   background: var(--el-bg-color-page, #f5f7fa);
 }
 
-.note-list-panel {
-  display: flex;
-  flex: 0 0 300px;
-  width: 300px;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--el-bg-color, #fff);
+.note-explorer {
+  flex: 0 0 320px;
+  width: 320px;
   border-right: 1px solid var(--el-border-color-lighter);
 }
 
