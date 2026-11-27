@@ -266,6 +266,8 @@ describe('NoteExplorer', () => {
 
     expect(wrapper.find('.tree-empty').text()).toContain('暂无笔记')
     expect(wrapper.find('.tag-empty').text()).toContain('暂无标签')
+    expect(wrapper.find('.el-tree__empty-text').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('No Data')
   })
 
   it('applies the Element Plus loading class while loading', () => {
@@ -273,5 +275,7 @@ describe('NoteExplorer', () => {
 
     expect(wrapper.find('.tree-container').classes()).toContain('el-loading-parent--relative')
     expect(wrapper.find('.tree-empty').exists()).toBe(false)
+    expect(wrapper.find('.el-tree__empty-text').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('No Data')
   })
 })

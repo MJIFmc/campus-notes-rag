@@ -162,8 +162,11 @@ function handleClearFilters() {
               <span class="tree-node-label" :title="data.label">{{ data.label }}</span>
             </span>
           </template>
+          <template #empty>
+            <div v-if="!loading" class="tree-empty">暂无笔记</div>
+            <span v-else class="tree-empty-placeholder" />
+          </template>
         </el-tree>
-        <div v-if="treeData.length === 0 && !loading" class="tree-empty">暂无笔记</div>
       </div>
     </section>
 
