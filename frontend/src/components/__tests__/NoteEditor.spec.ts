@@ -115,7 +115,7 @@ describe('NoteEditor', () => {
     expect(editor.props('modelValue')).toBe('# 极限')
     expect(editor.props('language')).toBe('zh-CN')
     expect(editor.props('sanitize')).toBe(sanitizeHtml)
-    expect(editor.props('noMermaid')).toBe(true)
+    expect(editor.props('noMermaid')).toBe(false)
     expect(editor.props('noEcharts')).toBe(true)
     expect(folderSelect.props('modelValue')).toBe('f1')
     expect(tagSelect.props('modelValue')).toEqual(['t1'])
@@ -144,7 +144,7 @@ describe('NoteEditor', () => {
     expect(preview.props('modelValue')).toBe('# 极限')
     expect(preview.props('language')).toBe('zh-CN')
     expect(preview.props('sanitize')).toBe(sanitizeHtml)
-    expect(preview.props('noMermaid')).toBe(true)
+    expect(preview.props('noMermaid')).toBe(false)
     expect(preview.props('noEcharts')).toBe(true)
 
     await modeButtons[0]!.trigger('click')

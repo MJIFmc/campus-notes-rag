@@ -26,4 +26,15 @@ describe('sanitizeHtml', () => {
 
     expect(result).not.toContain('javascript:')
   })
+
+  it('keeps safe inline HTML while stripping dangerous markup', () => {
+    const result = sanitizeHtml(
+      '<p><mark>重点</mark></p><details><summary>更多</summary>内容</details><script>alert(1)</script>',
+    )
+
+    expect(result).toContain('<mark>重点</mark>')
+    expect(result).toContain('<details>')
+    expect(result).toContain('<summary>更多</summary>')
+    expect(result).not.toContain('<script')
+  })
 })

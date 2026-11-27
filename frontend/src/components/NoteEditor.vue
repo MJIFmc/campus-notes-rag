@@ -205,7 +205,6 @@ function handleDelete() {
           :model-value="contentMd"
           language="zh-CN"
           :sanitize="sanitizeHtml"
-          :no-mermaid="true"
           :no-echarts="true"
         />
         <MdEditor
@@ -215,7 +214,6 @@ function handleDelete() {
           class="markdown-editor"
           language="zh-CN"
           :sanitize="sanitizeHtml"
-          :no-mermaid="true"
           :no-echarts="true"
           :preview="mode === 'split'"
           :disabled="saving"
@@ -301,6 +299,21 @@ function handleDelete() {
 
 .markdown-preview {
   overflow: auto;
+}
+
+.markdown-editor :deep(.footnotes) {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 13px;
+}
+
+.markdown-editor :deep(.footnotes ol) {
+  padding-left: 20px;
+}
+
+.markdown-editor :deep(.md-editor-mermaid) {
+  overflow-x: auto;
 }
 
 .editor-empty {

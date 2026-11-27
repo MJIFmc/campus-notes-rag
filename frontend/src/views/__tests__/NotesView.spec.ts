@@ -8,6 +8,8 @@ import { deleteNote as deleteNoteApi, listFolders, listNotes, listTags } from '@
 import { useNotesStore } from '@/stores/notes'
 import type { NoteDetail } from '@/api/notes'
 
+vi.mock('@/utils/markdownConfig', () => ({}))
+
 vi.mock('@/api/notes', () => ({
   listNotes: vi.fn(),
   getNote: vi.fn(),
