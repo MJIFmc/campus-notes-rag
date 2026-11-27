@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
   createFolder as createFolderApi,
@@ -13,18 +13,24 @@ import {
 } from '@/api/notes'
 import type { Folder, NoteDetail, NoteSummary, Tag } from '@/api/notes'
 
+const NOTE_PAGE_SIZE = 100
+
 export const useNotesStore = defineStore('notes', () => {
   const folders = ref<Folder[]>([])
   const tags = ref<Tag[]>([])
   const notes = ref<NoteSummary[]>([])
   const total = ref(0)
-  const page = ref(1)
-  const pageSize = ref(20)
   const keyword = ref('')
   const folderId = ref<string | null>(null)
   const tagId = ref<string | null>(null)
   const selectedNote = ref<NoteDetail | null>(null)
   const loading = ref(false)
+
+  // The folder an explicitly created note should go into: the selected folder
+  // wins, then the open note's folder, then the root.
+  const newNoteFolderId = computed<string | null>(
+    () => folderId.value ?? selectedNote.value?.folderId ?? null,
+  )
 
   let latestListRequest = 0
   let latestOpenRequest = 0
@@ -47,17 +53,24 @@ export const useNotesStore = defineStore('notes', () => {
     const requestId = ++latestListRequest
     beginLoading()
     try {
-      const result = await listNotes({
-        keyword: keyword.value.trim() || undefined,
-        folderId: folderId.value ?? undefined,
-        tagId: tagId.value ?? undefined,
-        page: page.value,
-        pageSize: pageSize.value,
-      })
-      if (requestId !== latestListRequest) return
-      notes.value = result.items
-      total.value = result.total
-      page.value = result.page
+      const collected: NoteSummary[] = []
+      let page = 1
+      let totalCount = 0
+      while (true) {
+        const result = await listNotes({
+          keyword: keyword.value.trim() || undefined,
+          tagId: tagId.value ?? undefined,
+          page,
+          pageSize: NOTE_PAGE_SIZE,
+        })
+        if (requestId !== latestListRequest) return
+        collected.push(...result.items)
+        totalCount = result.total
+        if (result.items.length === 0 || collected.length >= totalCount) break
+        page += 1
+      }
+      notes.value = collected
+      total.value = totalCount
     } finally {
       endLoading()
     }
@@ -75,35 +88,30 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
 
-  async function selectAll() {
-    folderId.value = null
-    tagId.value = null
-    page.value = 1
-    await loadNotes()
-  }
-
   async function selectFolder(id: string | null) {
     folderId.value = id
+  }
+
+  // Clears only the list filters; callers reload once their own sequence of
+  // writes is complete.
+  function clearFilters() {
+    keyword.value = ''
     tagId.value = null
-    page.value = 1
+  }
+
+  async function resetNavigation() {
+    folderId.value = null
+    clearFilters()
     await loadNotes()
   }
 
   async function selectTag(id: string | null) {
-    tagId.value = id
-    folderId.value = null
-    page.value = 1
+    tagId.value = tagId.value === id ? null : id
     await loadNotes()
   }
 
   async function setKeyword(value: string) {
     keyword.value = value.trim()
-    page.value = 1
-    await loadNotes()
-  }
-
-  async function setPage(value: number) {
-    page.value = value
     await loadNotes()
   }
 
@@ -118,9 +126,12 @@ export const useNotesStore = defineStore('notes', () => {
     const saved = await createNoteApi({
       title: '未命名笔记',
       contentMd: '',
-      folderId: folderId.value,
+      folderId: newNoteFolderId.value,
       tagIds: [],
     })
+    // The new note must be visible in the reloaded tree, so drop the filters
+    // that could hide it before refreshing.
+    clearFilters()
     await loadNotes()
     return openNote(saved.noteId)
   }
@@ -159,8 +170,11 @@ export const useNotesStore = defineStore('notes', () => {
 
   async function createFolder(name: string) {
     const created = await createFolderApi({ name, parentId: folderId.value })
+    clearFilters()
     const result = await listFolders()
     folders.value = result.items
+    folderId.value = created.folderId
+    await loadNotes()
     return created
   }
 
@@ -176,20 +190,19 @@ export const useNotesStore = defineStore('notes', () => {
     tags,
     notes,
     total,
-    page,
-    pageSize,
     keyword,
     folderId,
     tagId,
     selectedNote,
     loading,
+    newNoteFolderId,
     loadWorkspace,
     loadNotes,
-    selectAll,
     selectFolder,
+    resetNavigation,
     selectTag,
     setKeyword,
-    setPage,
+    clearFilters,
     openNote,
     createNote,
     saveNote,

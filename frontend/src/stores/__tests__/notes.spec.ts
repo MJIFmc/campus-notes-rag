@@ -45,6 +45,10 @@ const detail: NoteDetail = {
   tags: [tag],
 }
 
+function emptyList(): NoteList {
+  return { items: [], total: 0, page: 1 }
+}
+
 function mockWorkspace() {
   vi.mocked(listFolders).mockResolvedValue({ items: [folder] })
   vi.mocked(listTags).mockResolvedValue({ items: [tag] })
@@ -65,7 +69,7 @@ describe('notes store', () => {
     vi.resetAllMocks()
   })
 
-  it('loadWorkspace loads folders, tags, then notes', async () => {
+  it('loadWorkspace loads folders, tags, then all notes without a folder filter', async () => {
     mockWorkspace()
     const store = useNotesStore()
 
@@ -75,14 +79,12 @@ describe('notes store', () => {
     expect(store.tags).toEqual([tag])
     expect(store.notes).toEqual([summary])
     expect(store.total).toBe(1)
-    expect(store.page).toBe(1)
     expect(store.loading).toBe(false)
     expect(listNotes).toHaveBeenCalledWith({
       keyword: undefined,
-      folderId: undefined,
       tagId: undefined,
       page: 1,
-      pageSize: 20,
+      pageSize: 100,
     })
     const folderCall = vi.mocked(listFolders).mock.invocationCallOrder[0] ?? 0
     const noteCall = vi.mocked(listNotes).mock.invocationCallOrder[0] ?? 0
@@ -100,6 +102,48 @@ describe('notes store', () => {
     expect(listNotes).not.toHaveBeenCalled()
   })
 
+  it('loadNotes loads every page of notes', async () => {
+    const allNotes = Array.from({ length: 150 }, (_, index) => ({
+      ...summary,
+      noteId: `n${index + 1}`,
+    }))
+    vi.mocked(listNotes)
+      .mockResolvedValueOnce({ items: allNotes.slice(0, 100), total: 150, page: 1 })
+      .mockResolvedValueOnce({ items: allNotes.slice(100), total: 150, page: 2 })
+    const store = useNotesStore()
+
+    await store.loadNotes()
+
+    expect(store.notes).toHaveLength(150)
+    expect(store.notes).toEqual(allNotes)
+    expect(store.total).toBe(150)
+    expect(listNotes).toHaveBeenNthCalledWith(1, {
+      keyword: undefined,
+      tagId: undefined,
+      page: 1,
+      pageSize: 100,
+    })
+    expect(listNotes).toHaveBeenNthCalledWith(2, {
+      keyword: undefined,
+      tagId: undefined,
+      page: 2,
+      pageSize: 100,
+    })
+  })
+
+  it('loadNotes stops paging when a page returns no items even if total is larger', async () => {
+    vi.mocked(listNotes)
+      .mockResolvedValueOnce({ items: [summary], total: 5, page: 1 })
+      .mockResolvedValueOnce({ items: [], total: 5, page: 2 })
+    const store = useNotesStore()
+
+    await store.loadNotes()
+
+    expect(listNotes).toHaveBeenCalledTimes(2)
+    expect(store.notes).toEqual([summary])
+    expect(store.total).toBe(5)
+  })
+
   it('loadNotes sets loading while in flight and resets it after', async () => {
     let resolve!: (value: NoteList) => void
     vi.mocked(listNotes).mockReturnValue(
@@ -112,7 +156,7 @@ describe('notes store', () => {
     const pending = store.loadNotes()
     expect(store.loading).toBe(true)
 
-    resolve({ items: [], total: 0, page: 1 })
+    resolve(emptyList())
     await pending
 
     expect(store.loading).toBe(false)
@@ -133,23 +177,21 @@ describe('notes store', () => {
     vi.mocked(listNotes).mockReturnValueOnce(stale.promise).mockReturnValueOnce(latest.promise)
     const store = useNotesStore()
     const staleLoad = store.loadNotes()
-    store.page = 2
+    store.keyword = '积分'
     const latestLoad = store.loadNotes()
 
     const current: NoteSummary = { ...summary, noteId: 'n2', title: '积分' }
-    latest.resolve({ items: [current], total: 7, page: 2 })
+    latest.resolve({ items: [current], total: 1, page: 1 })
     await latestLoad
 
     expect(store.notes).toEqual([current])
-    expect(store.total).toBe(7)
-    expect(store.page).toBe(2)
+    expect(store.total).toBe(1)
 
-    stale.resolve({ items: [summary], total: 1, page: 1 })
+    stale.resolve({ items: [summary], total: 9, page: 1 })
     await staleLoad
 
     expect(store.notes).toEqual([current])
-    expect(store.total).toBe(7)
-    expect(store.page).toBe(2)
+    expect(store.total).toBe(1)
     expect(store.loading).toBe(false)
   })
 
@@ -161,7 +203,7 @@ describe('notes store', () => {
     const firstLoad = store.loadNotes()
     const secondLoad = store.loadNotes()
 
-    first.resolve({ items: [], total: 0, page: 1 })
+    first.resolve(emptyList())
     await firstLoad
     expect(store.loading).toBe(true)
 
@@ -171,142 +213,126 @@ describe('notes store', () => {
     expect(store.notes).toEqual([summary])
   })
 
-  it('selectFolder clears the tag filter and resets the page', async () => {
-    mockWorkspace()
+  it('selectFolder sets the creation target without listing notes', async () => {
     const store = useNotesStore()
-    await store.loadWorkspace()
+    store.keyword = '极限'
     store.tagId = 't1'
-    store.page = 3
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
 
     await store.selectFolder('f1')
 
     expect(store.folderId).toBe('f1')
+    expect(listNotes).not.toHaveBeenCalled()
+  })
+
+  it('resetNavigation clears every selection and reloads notes', async () => {
+    mockWorkspace()
+    const store = useNotesStore()
+    store.folderId = 'f1'
+    store.keyword = '极限'
+    store.tagId = 't1'
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
+
+    await store.resetNavigation()
+
+    expect(store.folderId).toBeNull()
+    expect(store.keyword).toBe('')
     expect(store.tagId).toBeNull()
-    expect(store.page).toBe(1)
     expect(listNotes).toHaveBeenLastCalledWith({
       keyword: undefined,
-      folderId: 'f1',
       tagId: undefined,
       page: 1,
-      pageSize: 20,
+      pageSize: 100,
     })
   })
 
-  it('selectTag clears the folder filter and resets the page', async () => {
-    mockWorkspace()
+  it('selectTag toggles the tag filter and keeps the folder target', async () => {
     const store = useNotesStore()
-    await store.loadWorkspace()
     store.folderId = 'f1'
-    store.page = 2
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
 
     await store.selectTag('t1')
 
     expect(store.tagId).toBe('t1')
-    expect(store.folderId).toBeNull()
-    expect(store.page).toBe(1)
+    expect(store.folderId).toBe('f1')
     expect(listNotes).toHaveBeenLastCalledWith({
       keyword: undefined,
-      folderId: undefined,
       tagId: 't1',
       page: 1,
-      pageSize: 20,
+      pageSize: 100,
     })
-  })
 
-  it('selectAll clears both filters and keeps the keyword', async () => {
-    mockWorkspace()
-    const store = useNotesStore()
-    await store.loadWorkspace()
-    store.folderId = 'f1'
-    store.tagId = 't1'
-    store.keyword = '极限'
-    store.page = 3
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    await store.selectTag('t1')
 
-    await store.selectAll()
-
-    expect(store.folderId).toBeNull()
     expect(store.tagId).toBeNull()
-    expect(store.keyword).toBe('极限')
-    expect(store.page).toBe(1)
+    expect(store.folderId).toBe('f1')
     expect(listNotes).toHaveBeenLastCalledWith({
-      keyword: '极限',
-      folderId: undefined,
+      keyword: undefined,
       tagId: undefined,
       page: 1,
-      pageSize: 20,
+      pageSize: 100,
     })
+    expect(listNotes).toHaveBeenCalledTimes(2)
   })
 
-  it('setKeyword trims, resets the page and reloads', async () => {
+  it('setKeyword trims and reloads', async () => {
     mockWorkspace()
     const store = useNotesStore()
-    await store.loadWorkspace()
-    store.page = 4
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
 
     await store.setKeyword('  极限  ')
 
     expect(store.keyword).toBe('极限')
-    expect(store.page).toBe(1)
     expect(listNotes).toHaveBeenLastCalledWith({
       keyword: '极限',
-      folderId: undefined,
       tagId: undefined,
       page: 1,
-      pageSize: 20,
+      pageSize: 100,
     })
   })
 
   it('setKeyword with blank text clears the keyword filter', async () => {
     mockWorkspace()
     const store = useNotesStore()
-    await store.loadWorkspace()
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    store.keyword = '极限'
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
 
     await store.setKeyword('   ')
 
     expect(store.keyword).toBe('')
     expect(listNotes).toHaveBeenLastCalledWith({
       keyword: undefined,
-      folderId: undefined,
       tagId: undefined,
       page: 1,
-      pageSize: 20,
+      pageSize: 100,
     })
   })
 
-  it('setPage loads the requested page and keeps filters', async () => {
-    mockWorkspace()
+  it('openNote fetches the detail into selectedNote without changing the folder target', async () => {
+    const otherFolderDetail: NoteDetail = { ...detail, folderId: 'f2' }
+    vi.mocked(getNote).mockResolvedValue(otherFolderDetail)
     const store = useNotesStore()
-    await store.loadWorkspace()
-    store.folderId = 'f1'
-    store.keyword = '极限'
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 41, page: 3 })
-
-    await store.setPage(3)
-
-    expect(store.page).toBe(3)
-    expect(store.total).toBe(41)
-    expect(listNotes).toHaveBeenLastCalledWith({
-      keyword: '极限',
-      folderId: 'f1',
-      tagId: undefined,
-      page: 3,
-      pageSize: 20,
-    })
-  })
-
-  it('openNote fetches the detail into selectedNote', async () => {
-    vi.mocked(getNote).mockResolvedValue(detail)
-    const store = useNotesStore()
+    store.folderId = 'f9'
 
     await store.openNote('n1')
 
     expect(getNote).toHaveBeenCalledWith('n1')
-    expect(store.selectedNote).toEqual(detail)
+    expect(store.selectedNote).toEqual(otherFolderDetail)
+    expect(store.folderId).toBe('f9')
+  })
+
+  it('newNoteFolderId prefers the explicit folder, then the selected note folder, then null', async () => {
+    vi.mocked(getNote).mockResolvedValue(detail)
+    const store = useNotesStore()
+    store.folderId = 'f9'
+    await store.openNote('n1')
+
+    expect(store.newNoteFolderId).toBe('f9')
+
+    store.folderId = null
+    expect(store.newNoteFolderId).toBe('f1')
+
+    store.selectedNote = null
+    expect(store.newNoteFolderId).toBeNull()
   })
 
   it('ignores a stale note detail that resolves after a newer selection', async () => {
@@ -330,7 +356,7 @@ describe('notes store', () => {
     expect(store.selectedNote).toEqual(current)
   })
 
-  it('createNote creates an untitled note in the current folder then opens it', async () => {
+  it('createNote creates in the explicit folder, clears filters, reloads, then opens it', async () => {
     const createdDetail: NoteDetail = { ...detail, noteId: 'n9', version: 1 }
     vi.mocked(createNoteApi).mockResolvedValue({
       noteId: 'n9',
@@ -342,6 +368,8 @@ describe('notes store', () => {
     vi.mocked(getNote).mockResolvedValue(createdDetail)
     const store = useNotesStore()
     store.folderId = 'f1'
+    store.keyword = '极限'
+    store.tagId = 't1'
 
     const result = await store.createNote()
 
@@ -350,6 +378,14 @@ describe('notes store', () => {
       contentMd: '',
       folderId: 'f1',
       tagIds: [],
+    })
+    expect(store.keyword).toBe('')
+    expect(store.tagId).toBeNull()
+    expect(listNotes).toHaveBeenCalledWith({
+      keyword: undefined,
+      tagId: undefined,
+      page: 1,
+      pageSize: 100,
     })
     expect(getNote).toHaveBeenCalledWith('n9')
     expect(store.selectedNote).toEqual(createdDetail)
@@ -361,14 +397,36 @@ describe('notes store', () => {
     expect(openCall).toBeGreaterThan(listCall)
   })
 
-  it('createNote uses a null folder when none is selected', async () => {
+  it('createNote falls back to the selected note folder when no explicit folder is set', async () => {
     vi.mocked(createNoteApi).mockResolvedValue({
       noteId: 'n9',
       version: 1,
       indexStatus: 'PENDING',
       linkWarnings: [],
     })
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
+    vi.mocked(getNote).mockResolvedValue({ ...detail, noteId: 'n9' })
+    const store = useNotesStore()
+    store.selectedNote = detail
+
+    await store.createNote()
+
+    expect(createNoteApi).toHaveBeenCalledWith({
+      title: '未命名笔记',
+      contentMd: '',
+      folderId: 'f1',
+      tagIds: [],
+    })
+  })
+
+  it('createNote uses a null folder when neither an explicit nor a note folder exists', async () => {
+    vi.mocked(createNoteApi).mockResolvedValue({
+      noteId: 'n9',
+      version: 1,
+      indexStatus: 'PENDING',
+      linkWarnings: [],
+    })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
     vi.mocked(getNote).mockResolvedValue({ ...detail, noteId: 'n9' })
     const store = useNotesStore()
 
@@ -407,6 +465,33 @@ describe('notes store', () => {
     })
     expect(store.selectedNote).toEqual(saved)
     expect(result).toEqual(saved)
+  })
+
+  it('saveNote preserves the explicit folder target even when the saved detail has another folder', async () => {
+    const saved: NoteDetail = { ...detail, version: 4, folderId: 'f2' }
+    vi.mocked(updateNote).mockResolvedValue({
+      noteId: 'n1',
+      version: 4,
+      indexStatus: 'PENDING',
+      linkWarnings: [],
+    })
+    vi.mocked(listNotes).mockResolvedValue({ items: [summary], total: 1, page: 1 })
+    vi.mocked(getNote).mockResolvedValue(saved)
+    const store = useNotesStore()
+    store.folderId = 'f1'
+    store.selectedNote = detail
+
+    await store.saveNote()
+
+    expect(updateNote).toHaveBeenCalledWith('n1', {
+      title: '极限',
+      contentMd: '# 极限',
+      folderId: 'f1',
+      tagIds: ['t1'],
+      version: 3,
+    })
+    expect(store.folderId).toBe('f1')
+    expect(store.selectedNote).toEqual(saved)
   })
 
   it('saveNote uses the provided payload instead of the selected note fields', async () => {
@@ -471,7 +556,7 @@ describe('notes store', () => {
 
   it('deleteNote deletes with the current version, clears selection and reloads', async () => {
     vi.mocked(deleteNoteApi).mockResolvedValue({ deleted: true })
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
     const store = useNotesStore()
     store.selectedNote = detail
 
@@ -484,7 +569,7 @@ describe('notes store', () => {
 
   it('deleteNote deletes when the expected identity still matches', async () => {
     vi.mocked(deleteNoteApi).mockResolvedValue({ deleted: true })
-    vi.mocked(listNotes).mockResolvedValue({ items: [], total: 0, page: 1 })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
     const store = useNotesStore()
     store.selectedNote = detail
 
@@ -538,29 +623,48 @@ describe('notes store', () => {
     expect(deleteNoteApi).not.toHaveBeenCalled()
   })
 
-  it('createFolder posts under the current folder and refreshes folders', async () => {
+  it('createFolder posts under the explicit folder, clears filters and targets the new folder', async () => {
     const created: Folder = { folderId: 'f2', parentId: 'f1', name: '英语' }
     vi.mocked(createFolderApi).mockResolvedValue(created)
     vi.mocked(listFolders).mockResolvedValue({ items: [folder, created] })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
     const store = useNotesStore()
     store.folderId = 'f1'
+    store.keyword = '极限'
+    store.tagId = 't1'
 
     const result = await store.createFolder('英语')
 
     expect(createFolderApi).toHaveBeenCalledWith({ name: '英语', parentId: 'f1' })
+    expect(store.keyword).toBe('')
+    expect(store.tagId).toBeNull()
     expect(store.folders).toEqual([folder, created])
+    expect(store.folderId).toBe('f2')
+    expect(listNotes).toHaveBeenCalledWith({
+      keyword: undefined,
+      tagId: undefined,
+      page: 1,
+      pageSize: 100,
+    })
     expect(result).toEqual(created)
+    const createCall = vi.mocked(createFolderApi).mock.invocationCallOrder[0] ?? 0
+    const foldersCall = vi.mocked(listFolders).mock.invocationCallOrder[0] ?? 0
+    const notesCall = vi.mocked(listNotes).mock.invocationCallOrder[0] ?? 0
+    expect(foldersCall).toBeGreaterThan(createCall)
+    expect(notesCall).toBeGreaterThan(foldersCall)
   })
 
   it('createFolder uses a null parent at the root', async () => {
     const created: Folder = { folderId: 'f2', parentId: null, name: '英语' }
     vi.mocked(createFolderApi).mockResolvedValue(created)
     vi.mocked(listFolders).mockResolvedValue({ items: [created] })
+    vi.mocked(listNotes).mockResolvedValue(emptyList())
     const store = useNotesStore()
 
     await store.createFolder('英语')
 
     expect(createFolderApi).toHaveBeenCalledWith({ name: '英语', parentId: null })
+    expect(store.folderId).toBe('f2')
   })
 
   it('createTag posts the tag and refreshes tags', async () => {

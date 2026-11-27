@@ -62,7 +62,9 @@ async function promptName(title: string): Promise<string | null> {
 }
 
 async function handleSelectAll() {
-  await runNotesAction(() => notes.selectAll())
+  // Temporary: the store now loads every note and resetNavigation restores
+  // the old "all notes" behavior. Task 6 wires this through NoteExplorer.
+  await runNotesAction(() => notes.resetNavigation())
 }
 
 async function handleSelectFolder(folderId: string) {
@@ -99,10 +101,6 @@ async function handleNewNote() {
 async function handleSelectNote(noteId: string) {
   if (!(await confirmDiscardDirty('切换'))) return
   await runNotesAction(() => notes.openNote(noteId))
-}
-
-async function handlePageChange(page: number) {
-  await runNotesAction(() => notes.setPage(page))
 }
 
 async function handleSave(payload: NoteSavePayload) {
@@ -227,15 +225,14 @@ onMounted(async () => {
       <NoteListPanel
         :notes="notes.notes"
         :total="notes.total"
-        :page="notes.page"
-        :page-size="notes.pageSize"
+        :page="1"
+        :page-size="20"
         :keyword="notes.keyword"
         :selected-note-id="selectedNoteId"
         :loading="notes.loading"
         @search="handleSearch"
         @new-note="handleNewNote"
         @select-note="handleSelectNote"
-        @page-change="handlePageChange"
       />
     </section>
 
