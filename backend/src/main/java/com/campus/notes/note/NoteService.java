@@ -217,7 +217,7 @@ public class NoteService {
         Page<Note> result = noteMapper.selectPage(new Page<>(page, pageSize), query);
         List<NoteSummaryResponse> items = result.getRecords().stream()
                 .map(stored -> new NoteSummaryResponse(stored.getNoteId(), stored.getTitle(),
-                        stored.getUpdatedAt(), stored.getContentVersion()))
+                        stored.getFolderId(), stored.getUpdatedAt(), stored.getContentVersion()))
                 .toList();
 
         return new NoteListResponse(items, result.getTotal(), page);

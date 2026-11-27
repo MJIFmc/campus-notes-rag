@@ -203,7 +203,7 @@ class NoteControllerTest {
     void listReturns200WithStringIdAndPaging() throws Exception {
         LocalDateTime updatedAt = LocalDateTime.of(2026, 11, 26, 10, 0);
         when(noteService.list(9L, "java", 3L, null, 2, 5)).thenReturn(new NoteListResponse(
-                List.of(new NoteSummaryResponse(7L, "hello", updatedAt, 2)), 11L, 2));
+                List.of(new NoteSummaryResponse(7L, "hello", 3L, updatedAt, 2)), 11L, 2));
 
         mockMvc.perform(get("/api/notes")
                         .with(authentication(authentication))
@@ -216,6 +216,7 @@ class NoteControllerTest {
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].noteId").value("7"))
                 .andExpect(jsonPath("$.data.items[0].title").value("hello"))
+                .andExpect(jsonPath("$.data.items[0].folderId").value("3"))
                 .andExpect(jsonPath("$.data.items[0].version").value(2))
                 .andExpect(jsonPath("$.data.total").value(11))
                 .andExpect(jsonPath("$.data.page").value(2));

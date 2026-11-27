@@ -467,7 +467,8 @@ class NoteServiceTest {
         assertThat(response.total()).isEqualTo(5);
         assertThat(response.items()).hasSize(2);
         assertThat(response.items().get(0))
-                .isEqualTo(new NoteSummaryResponse(7L, "note-7", UPDATED_AT, 2));
+                .isEqualTo(new NoteSummaryResponse(7L, "note-7", 5L, UPDATED_AT, 2));
+        assertThat(response.items().get(0).folderId()).isEqualTo(5L);
         assertThat(response.items().get(1).noteId()).isEqualTo(8L);
 
         ArgumentCaptor<LambdaQueryWrapper<Note>> wrapperCaptor =
