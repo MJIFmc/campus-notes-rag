@@ -19,6 +19,7 @@ type GraphOption = ComposeOption<GraphSeriesOption | TooltipComponentOption>
 
 const router = useRouter()
 const loading = ref(true)
+const loadError = ref<string | null>(null)
 const graph = ref<GraphData>({ nodes: [], edges: [] })
 const chartContainer = ref<HTMLDivElement | null>(null)
 const chart = shallowRef<EChartsType | null>(null)
@@ -111,16 +112,18 @@ function renderChart() {
   chart.value = instance
 }
 
-function handleBack() {
-  router.push({ name: 'home' })
-}
-
-onMounted(async () => {
-  window.addEventListener('resize', handleResize)
+async function loadGraph() {
+  loading.value = true
+  loadError.value = null
+  chart.value?.dispose()
+  chart.value = null
+  graph.value = { nodes: [], edges: [] }
   try {
     graph.value = await getGraph()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '知识图谱加载失败')
+    const message = error instanceof Error ? error.message : '知识图谱加载失败'
+    loadError.value = message
+    ElMessage.error(message)
   } finally {
     loading.value = false
   }
@@ -128,6 +131,15 @@ onMounted(async () => {
     await nextTick()
     renderChart()
   }
+}
+
+function handleBack() {
+  router.push({ name: 'home' })
+}
+
+onMounted(() => {
+  window.addEventListener('resize', handleResize)
+  void loadGraph()
 })
 
 onBeforeUnmount(() => {
@@ -148,8 +160,17 @@ onBeforeUnmount(() => {
     </header>
 
     <main v-loading="loading" class="graph-body">
-      <div v-show="nodeCount > 0" ref="chartContainer" class="graph-canvas" />
-      <div v-if="!loading && nodeCount === 0" class="graph-empty">
+      <div
+        v-show="!loading && !loadError && nodeCount > 0"
+        ref="chartContainer"
+        class="graph-canvas"
+      />
+      <div v-if="!loading && loadError" class="graph-state">
+        <el-empty :description="`知识图谱加载失败：${loadError}`">
+          <el-button type="primary" @click="loadGraph">重试</el-button>
+        </el-empty>
+      </div>
+      <div v-else-if="!loading && nodeCount === 0" class="graph-state">
         <el-empty description="暂无笔记，创建笔记并用 [[标题]] 建立双链后即可看到知识图谱" />
       </div>
     </main>
@@ -199,7 +220,7 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 
-.graph-empty {
+.graph-state {
   display: flex;
   align-items: center;
   justify-content: center;
