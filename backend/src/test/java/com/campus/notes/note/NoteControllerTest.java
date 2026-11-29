@@ -202,8 +202,8 @@ class NoteControllerTest {
     @Test
     void listReturns200WithStringIdAndPaging() throws Exception {
         LocalDateTime updatedAt = LocalDateTime.of(2026, 11, 26, 10, 0);
-        when(noteService.list(9L, "java", 3L, 2, 5)).thenReturn(new NoteListResponse(
-                List.of(new NoteSummaryResponse(7L, "hello", updatedAt, 2)), 11L, 2));
+        when(noteService.list(9L, "java", 3L, null, 2, 5)).thenReturn(new NoteListResponse(
+                List.of(new NoteSummaryResponse(7L, "hello", 3L, updatedAt, 2)), 11L, 2));
 
         mockMvc.perform(get("/api/notes")
                         .with(authentication(authentication))
@@ -216,16 +216,17 @@ class NoteControllerTest {
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].noteId").value("7"))
                 .andExpect(jsonPath("$.data.items[0].title").value("hello"))
+                .andExpect(jsonPath("$.data.items[0].folderId").value("3"))
                 .andExpect(jsonPath("$.data.items[0].version").value(2))
                 .andExpect(jsonPath("$.data.total").value(11))
                 .andExpect(jsonPath("$.data.page").value(2));
 
-        verify(noteService).list(9L, "java", 3L, 2, 5);
+        verify(noteService).list(9L, "java", 3L, null, 2, 5);
     }
 
     @Test
     void listDefaultsPageAndPageSize() throws Exception {
-        when(noteService.list(9L, null, null, 1, 20))
+        when(noteService.list(9L, null, null, null, 1, 20))
                 .thenReturn(new NoteListResponse(List.of(), 0L, 1));
 
         mockMvc.perform(get("/api/notes")
@@ -236,7 +237,22 @@ class NoteControllerTest {
                 .andExpect(jsonPath("$.data.total").value(0))
                 .andExpect(jsonPath("$.data.page").value(1));
 
-        verify(noteService).list(9L, null, null, 1, 20);
+        verify(noteService).list(9L, null, null, null, 1, 20);
+    }
+
+    @Test
+    void listPassesTagIdToService() throws Exception {
+        when(noteService.list(9L, null, null, 5L, 1, 20))
+                .thenReturn(new NoteListResponse(List.of(), 0L, 1));
+
+        mockMvc.perform(get("/api/notes")
+                        .with(authentication(authentication))
+                        .param("tagId", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.total").value(0));
+
+        verify(noteService).list(9L, null, null, 5L, 1, 20);
     }
 
     @Test
