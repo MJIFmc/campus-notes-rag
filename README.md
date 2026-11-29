@@ -1,0 +1,46 @@
+# 校园笔记
+
+基于 RAG 与双链笔记的校园个人知识管理系统。
+
+## 已实现
+
+- 用户注册、登录、JWT 鉴权与用户数据隔离
+- Markdown 笔记 CRUD、文件夹、标签、搜索
+- Obsidian 式文件树、保存保护、Markdown 预览
+- 脚注、内联 HTML、Mermaid 流程图
+- `[[笔记标题]]` 双链、断链提示、出链/反链
+- 知识图谱（ECharts 力导向图，节点点击跳转笔记）
+
+## 技术栈
+
+- 前端：Vue 3、Vite、TypeScript、Pinia、Element Plus、md-editor-v3、ECharts
+- 后端：Spring Boot 3、Spring Security、MyBatis-Plus、Flyway、MySQL 8、JJWT
+
+## 本地运行
+
+```bash
+# 1. MySQL
+docker compose up -d
+
+# 2. 后端（8080）
+cd backend && ./mvnw spring-boot:run
+
+# 3. 前端（5173）
+cd frontend && npm install && npm run dev
+```
+
+默认数据库连接见 `backend/src/main/resources/application.yml`，可通过 `MYSQL_PASSWORD` 覆盖。
+
+## 测试
+
+```bash
+cd backend && ./mvnw test
+cd frontend && npm run test:unit && npm run build
+```
+
+## 开源与第三方声明
+
+本项目新引入的第三方库优先选择 MIT / Apache-2.0 / BSD 等允许商用、义务少的宽松许可，不新增 copyleft 依赖；现有框架依赖保留各自许可证。
+
+- 应用内声明页：`/about`
+- 完整第三方清单：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

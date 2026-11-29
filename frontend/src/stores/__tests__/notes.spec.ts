@@ -215,6 +215,33 @@ describe('notes store', () => {
     expect(store.notes).toEqual([summary])
   })
 
+  it('findNotesByTitle scans every result page and keeps exact title matches', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      ...summary,
+      noteId: `p${index}`,
+      title: `其他 ${index}`,
+    }))
+    const match: NoteSummary = { ...summary, noteId: 'n3', title: '目标' }
+    vi.mocked(listNotes)
+      .mockResolvedValueOnce({ items: firstPage, total: 101, page: 1 })
+      .mockResolvedValueOnce({ items: [match], total: 101, page: 2 })
+    const store = useNotesStore()
+
+    const matches = await store.findNotesByTitle('目标')
+
+    expect(matches).toEqual([match])
+    expect(listNotes).toHaveBeenNthCalledWith(1, {
+      keyword: '目标',
+      page: 1,
+      pageSize: 100,
+    })
+    expect(listNotes).toHaveBeenNthCalledWith(2, {
+      keyword: '目标',
+      page: 2,
+      pageSize: 100,
+    })
+  })
+
   it('selectFolder sets the creation target without listing notes', async () => {
     const store = useNotesStore()
     store.keyword = '极限'

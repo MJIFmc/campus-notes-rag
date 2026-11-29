@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Document, Folder, Plus, Search } from '@element-plus/icons-vue'
+import { Document, Folder, InfoFilled, Plus, Search, Share } from '@element-plus/icons-vue'
 import type { Folder as FolderRecord, NoteSummary, Tag } from '@/api/notes'
 import { buildNoteTree, type NoteTreeNode } from '@/utils/noteTree'
 
@@ -27,6 +27,8 @@ const emit = defineEmits<{
   'new-note': []
   'create-folder': []
   'create-tag': []
+  'open-graph': []
+  'open-about': []
   logout: []
 }>()
 
@@ -96,7 +98,27 @@ function handleClearFilters() {
 <template>
   <aside class="note-explorer">
     <header class="explorer-header">
-      <div class="app-title">校园笔记</div>
+      <div class="header-title-row">
+        <div class="app-title">校园笔记</div>
+        <el-button
+          class="open-graph-button"
+          link
+          type="primary"
+          :icon="Share"
+          @click="emit('open-graph')"
+        >
+          知识图谱
+        </el-button>
+        <el-button
+          class="open-graph-button"
+          link
+          type="info"
+          :icon="InfoFilled"
+          @click="emit('open-about')"
+        >
+          关于
+        </el-button>
+      </div>
       <div class="user-row">
         <span class="username">{{ username }}</span>
         <el-tag class="role-tag" size="small" type="info">{{ role }}</el-tag>
@@ -224,10 +246,22 @@ function handleClearFilters() {
   border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
-.app-title {
+.header-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
+}
+
+.app-title {
   font-size: 18px;
   font-weight: 600;
+}
+
+.open-graph-button {
+  flex: 0 0 auto;
+  font-size: 13px;
 }
 
 .user-row {

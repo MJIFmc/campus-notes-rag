@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import '@/utils/markdownConfig'
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
@@ -24,6 +24,7 @@ interface NoteDeletePayload {
 const auth = useAuthStore()
 const notes = useNotesStore()
 const router = useRouter()
+const route = useRoute()
 const saving = ref(false)
 const editorDirty = ref(false)
 
@@ -100,6 +101,33 @@ async function handleNewNote() {
 async function handleSelectNote(noteId: string) {
   if (!(await confirmDiscardDirty('切换'))) return
   await runNotesAction(() => notes.openNote(noteId))
+}
+
+async function handleOpenWiki(title: string) {
+  const normalized = title.trim()
+  if (!normalized) return
+  await runNotesAction(async () => {
+    const hasActiveFilters = !!notes.keyword || !!notes.tagId
+    let matches = hasActiveFilters
+      ? []
+      : notes.notes.filter((note) => note.title === normalized)
+    if (matches.length === 0) {
+      matches = await notes.findNotesByTitle(normalized)
+    }
+    if (matches.length === 0) {
+      ElMessage.warning(`未找到笔记：${normalized}`)
+      return
+    }
+    const currentFolder = notes.selectedNote?.folderId ?? null
+    const sameFolder = matches.filter((note) => note.folderId === currentFolder)
+    const target =
+      matches.length === 1 ? matches[0] : sameFolder.length === 1 ? sameFolder[0] : undefined
+    if (!target) {
+      ElMessage.warning(`标题「${normalized}」对应多篇笔记，请从左侧选择`)
+      return
+    }
+    await handleSelectNote(target.noteId)
+  })
 }
 
 async function handleSave(payload: NoteSavePayload) {
@@ -192,9 +220,29 @@ async function handleLogout() {
   await router.push({ name: 'login' })
 }
 
+function handleOpenGraph() {
+  router.push({ name: 'graph' })
+}
+
+function handleOpenAbout() {
+  router.push({ name: 'about' })
+}
+
 onMounted(async () => {
   await runNotesAction(async () => {
     await notes.loadWorkspace()
+    // The graph deep-links here with ?note=<id>; honor it when the note is in
+    // the loaded list, otherwise fall back to the normal auto-open below.
+    const requestedNoteId = typeof route.query.note === 'string' ? route.query.note : null
+    const requestedNote = requestedNoteId
+      ? notes.notes.find((note) => note.noteId === requestedNoteId)
+      : undefined
+    if (requestedNote) {
+      if (notes.selectedNote?.noteId !== requestedNote.noteId) {
+        await notes.openNote(requestedNote.noteId)
+      }
+      return
+    }
     const first = notes.notes[0]
     if (!notes.selectedNote && first) {
       await notes.openNote(first.noteId)
@@ -225,6 +273,8 @@ onMounted(async () => {
       @new-note="handleNewNote"
       @create-folder="handleCreateFolder"
       @create-tag="handleCreateTag"
+      @open-graph="handleOpenGraph"
+      @open-about="handleOpenAbout"
       @logout="handleLogout"
     />
 
@@ -237,6 +287,7 @@ onMounted(async () => {
         @save="handleSave"
         @delete="handleDelete"
         @open-note="handleSelectNote"
+        @open-wiki="handleOpenWiki"
         @dirty-change="editorDirty = $event"
       />
     </section>

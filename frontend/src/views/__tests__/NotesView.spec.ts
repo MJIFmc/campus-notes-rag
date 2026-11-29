@@ -24,6 +24,7 @@ vi.mock('@/api/notes', () => ({
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
+  useRoute: () => ({ query: {} }),
 }))
 
 const noteA: NoteDetail = {
@@ -57,7 +58,7 @@ const NoteEditorStub = defineComponent({
     tags: { type: Array, default: () => [] },
     saving: { type: Boolean, default: false },
   },
-  emits: ['save', 'delete', 'dirty-change'],
+  emits: ['save', 'delete', 'open-wiki', 'dirty-change'],
   render: () => h('div', { class: 'note-editor-stub' }),
 })
 
@@ -113,6 +114,10 @@ function emitDelete(
 
 function emitDirty(wrapper: ReturnType<typeof mountView>, dirty: boolean) {
   wrapper.findComponent(NoteEditorStub).vm.$emit('dirty-change', dirty)
+}
+
+function emitOpenWiki(wrapper: ReturnType<typeof mountView>, title: string) {
+  wrapper.findComponent(NoteEditorStub).vm.$emit('open-wiki', title)
 }
 
 function emitSelectNote(wrapper: ReturnType<typeof mountView>, noteId: string) {
@@ -253,6 +258,49 @@ describe('NotesView explorer navigation', () => {
     await flushPromises()
 
     expect(setKeyword).toHaveBeenCalledWith('极限')
+  })
+
+  it('checks the full note set for duplicate wiki-link targets when filters are active', async () => {
+    const store = useNotesStore()
+    const wrapper = mountView()
+    await flushPromises()
+    store.selectedNote = noteA
+    store.keyword = '隐藏'
+    store.notes = [
+      {
+        noteId: 'n2',
+        title: '重名',
+        folderId: 'f1',
+        updatedAt: '2026-11-29T10:00:00',
+        version: 1,
+      },
+    ]
+    const duplicated = [
+      {
+        noteId: 'n2',
+        title: '重名',
+        folderId: 'f1',
+        updatedAt: '2026-11-29T10:00:00',
+        version: 1,
+      },
+      {
+        noteId: 'n3',
+        title: '重名',
+        folderId: 'f2',
+        updatedAt: '2026-11-29T09:00:00',
+        version: 1,
+      },
+    ]
+    const findNotesByTitle = vi.spyOn(store, 'findNotesByTitle').mockResolvedValue(duplicated)
+    const openNote = vi.spyOn(store, 'openNote')
+    const warning = vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
+
+    emitOpenWiki(wrapper, '重名')
+    await flushPromises()
+
+    expect(findNotesByTitle).toHaveBeenCalledWith('重名')
+    expect(warning).toHaveBeenCalledWith('标题「重名」对应多篇笔记，请从左侧选择')
+    expect(openNote).not.toHaveBeenCalled()
   })
 
   it('prompts for a folder name and creates it in the current folder', async () => {
