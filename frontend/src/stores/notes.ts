@@ -124,12 +124,21 @@ export const useNotesStore = defineStore('notes', () => {
   }
 
   async function findNotesByTitle(title: string) {
-    const result = await listNotes({
-      keyword: title,
-      page: 1,
-      pageSize: NOTE_PAGE_SIZE,
-    })
-    return result.items.filter((note) => note.title === title)
+    const matches = new Map<string, NoteSummary>()
+    let page = 1
+    while (true) {
+      const result = await listNotes({
+        keyword: title,
+        page,
+        pageSize: NOTE_PAGE_SIZE,
+      })
+      for (const note of result.items) {
+        if (note.title === title) matches.set(note.noteId, note)
+      }
+      if (result.items.length === 0 || page * NOTE_PAGE_SIZE >= result.total) break
+      page += 1
+    }
+    return [...matches.values()]
   }
 
   async function createNote() {

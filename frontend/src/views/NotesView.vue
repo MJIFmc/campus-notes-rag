@@ -107,7 +107,10 @@ async function handleOpenWiki(title: string) {
   const normalized = title.trim()
   if (!normalized) return
   await runNotesAction(async () => {
-    let matches = notes.notes.filter((note) => note.title === normalized)
+    const hasActiveFilters = !!notes.keyword || !!notes.tagId
+    let matches = hasActiveFilters
+      ? []
+      : notes.notes.filter((note) => note.title === normalized)
     if (matches.length === 0) {
       matches = await notes.findNotesByTitle(normalized)
     }

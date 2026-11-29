@@ -10,8 +10,6 @@ const frontendDependencies: Dependency[] = [
   { name: 'Vue', version: '3.5.46', license: 'MIT', url: 'https://github.com/vuejs/core' },
   { name: 'Vue Router', version: '5.5.1', license: 'MIT', url: 'https://github.com/vuejs/router' },
   { name: 'Pinia', version: '4.1.0', license: 'MIT', url: 'https://github.com/vuejs/pinia' },
-  { name: 'Vite', version: '8.3.8', license: 'MIT', url: 'https://github.com/vitejs/vite' },
-  { name: 'TypeScript', version: '6.0.3', license: 'Apache-2.0', url: 'https://github.com/microsoft/TypeScript' },
   { name: 'Element Plus', version: '2.14.8', license: 'MIT', url: 'https://github.com/element-plus/element-plus' },
   { name: 'Element Plus Icons', version: '2.3.2', license: 'MIT', url: 'https://github.com/element-plus/element-plus-icons' },
   { name: 'md-editor-v3', version: '7.1.1', license: 'MIT', url: 'https://github.com/imzbf/md-editor-v3' },
@@ -21,6 +19,25 @@ const frontendDependencies: Dependency[] = [
   { name: 'DOMPurify', version: '3.5.0', license: 'MPL-2.0 OR Apache-2.0', url: 'https://github.com/cure53/DOMPurify' },
   { name: 'Apache ECharts', version: '6.1.0', license: 'Apache-2.0', url: 'https://github.com/apache/echarts' },
   { name: 'axios', version: '1.21.1', license: 'MIT', url: 'https://github.com/axios/axios' },
+]
+
+const devDependencies: Dependency[] = [
+  { name: 'Vite', version: '8.3.8', license: 'MIT', url: 'https://github.com/vitejs/vite' },
+  { name: 'TypeScript', version: '6.0.3', license: 'Apache-2.0', url: 'https://github.com/microsoft/TypeScript' },
+  { name: 'Vitest', version: '4.1.12', license: 'MIT', url: 'https://github.com/vitest-dev/vitest' },
+  { name: 'jsdom', version: '30.1.3', license: 'MIT', url: 'https://github.com/jsdom/jsdom' },
+  { name: 'Vue Test Utils', version: '2.6.0', license: 'MIT', url: 'https://github.com/vuejs/test-utils' },
+  { name: '@vitejs/plugin-vue', version: '6.0.11', license: 'MIT', url: 'https://github.com/vitejs/vite-plugin-vue' },
+  { name: 'vite-plugin-vue-devtools', version: '8.2.1', license: 'MIT', url: 'https://github.com/vuejs/devtools' },
+  { name: 'vue-tsc', version: '3.3.14', license: 'MIT', url: 'https://github.com/vuejs/language-tools' },
+  { name: '@types/node', version: '24.19.2', license: 'MIT', url: 'https://github.com/DefinitelyTyped/DefinitelyTyped' },
+  { name: '@types/jsdom', version: '30.0.0', license: 'MIT', url: 'https://github.com/DefinitelyTyped/DefinitelyTyped' },
+  { name: '@tsconfig/node24', version: '24.0.6', license: 'MIT', url: 'https://github.com/tsconfig/bases' },
+  { name: '@vue/tsconfig', version: '0.9.1', license: 'MIT', url: 'https://github.com/vuejs/tsconfig' },
+  { name: 'npm-run-all2', version: '9.1.0', license: 'MIT', url: 'https://github.com/bcomnes/npm-run-all2' },
+  { name: 'Prettier', version: '3.9.6', license: 'MIT', url: 'https://github.com/prettier/prettier' },
+  { name: 'Spring Boot Test', version: '3.5.6', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-boot' },
+  { name: 'Spring Security Test', version: '6.5.5', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-security' },
 ]
 
 const backendDependencies: Dependency[] = [
@@ -63,9 +80,9 @@ const backendDependencies: Dependency[] = [
           <h2>开源使用原则</h2>
         </template>
         <p>
-          本项目新增复用的第三方代码只选择 <strong>MIT</strong> 许可的项目；现有框架依赖保留其原许可证。
-          所有直接依赖的名称、版本、许可证和项目地址登记在本页及仓库根目录的
-          <code>THIRD_PARTY_NOTICES.md</code> 中。
+          本项目新引入的第三方库优先选择 <strong>MIT / Apache-2.0 / BSD</strong> 等允许商用、义务少的宽松许可；
+          不新增 copyleft 依赖。现有框架依赖保留其原许可证。所有直接依赖的名称、版本、许可证和项目地址
+          登记在本页及仓库根目录的 <code>THIRD_PARTY_NOTICES.md</code> 中。
         </p>
         <p class="muted">
           如果你发现遗漏或希望更正声明，请提交 issue。本页不构成法律意见；分发本项目时请保留各依赖的
@@ -117,6 +134,34 @@ const backendDependencies: Dependency[] = [
             </thead>
             <tbody>
               <tr v-for="dep in backendDependencies" :key="dep.name">
+                <td>{{ dep.name }}</td>
+                <td>{{ dep.version }}</td>
+                <td>{{ dep.license }}</td>
+                <td>
+                  <a :href="dep.url" target="_blank" rel="noopener noreferrer">{{ dep.url }}</a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </el-card>
+
+      <el-card>
+        <template #header>
+          <h2>开发与测试依赖</h2>
+        </template>
+        <div class="table-wrap">
+          <table class="license-table">
+            <thead>
+              <tr>
+                <th>项目</th>
+                <th>版本</th>
+                <th>许可证</th>
+                <th>地址</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="dep in devDependencies" :key="dep.name">
                 <td>{{ dep.name }}</td>
                 <td>{{ dep.version }}</td>
                 <td>{{ dep.license }}</td>

@@ -40,7 +40,7 @@ cd frontend && npm run test:unit && npm run build
 
 ## 开源与第三方声明
 
-本项目新增复用的第三方代码仅选择 MIT 许可；现有框架依赖保留各自许可证。
+本项目新引入的第三方库优先选择 MIT / Apache-2.0 / BSD 等允许商用、义务少的宽松许可，不新增 copyleft 依赖；现有框架依赖保留各自许可证。
 
 - 应用内声明页：`/about`
 - 完整第三方清单：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
