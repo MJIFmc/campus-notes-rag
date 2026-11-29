@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Document, Folder, Plus, Search, Share } from '@element-plus/icons-vue'
+import { Document, Folder, InfoFilled, Plus, Search, Share } from '@element-plus/icons-vue'
 import type { Folder as FolderRecord, NoteSummary, Tag } from '@/api/notes'
 import { buildNoteTree, type NoteTreeNode } from '@/utils/noteTree'
 
@@ -28,6 +28,7 @@ const emit = defineEmits<{
   'create-folder': []
   'create-tag': []
   'open-graph': []
+  'open-about': []
   logout: []
 }>()
 
@@ -107,6 +108,15 @@ function handleClearFilters() {
           @click="emit('open-graph')"
         >
           知识图谱
+        </el-button>
+        <el-button
+          class="open-graph-button"
+          link
+          type="info"
+          :icon="InfoFilled"
+          @click="emit('open-about')"
+        >
+          关于
         </el-button>
       </div>
       <div class="user-row">

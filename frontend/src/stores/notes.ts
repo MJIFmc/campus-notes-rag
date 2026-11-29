@@ -123,6 +123,15 @@ export const useNotesStore = defineStore('notes', () => {
     return note
   }
 
+  async function findNotesByTitle(title: string) {
+    const result = await listNotes({
+      keyword: title,
+      page: 1,
+      pageSize: NOTE_PAGE_SIZE,
+    })
+    return result.items.filter((note) => note.title === title)
+  }
+
   async function createNote() {
     const saved = await createNoteApi({
       title: '未命名笔记',
@@ -208,6 +217,7 @@ export const useNotesStore = defineStore('notes', () => {
     setKeyword,
     clearFilters,
     openNote,
+    findNotesByTitle,
     createNote,
     saveNote,
     deleteNote,

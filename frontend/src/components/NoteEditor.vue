@@ -24,6 +24,7 @@ const emit = defineEmits<{
   ]
   delete: [payload: { noteId: string; version: number }]
   'open-note': [noteId: string]
+  'open-wiki': [title: string]
   'dirty-change': [dirty: boolean]
 }>()
 
@@ -113,6 +114,14 @@ function handleDelete() {
   const note = props.note
   if (!note || !canDelete.value) return
   emit('delete', { noteId: note.noteId, version: note.version })
+}
+
+function handleEditorClick(event: MouseEvent) {
+  const target = event.target instanceof Element ? event.target.closest('a.wiki-link') : null
+  if (!target) return
+  event.preventDefault()
+  const title = target.getAttribute('data-wiki-title')?.trim()
+  if (title) emit('open-wiki', title)
 }
 </script>
 
@@ -228,7 +237,7 @@ function handleDelete() {
         </div>
       </header>
 
-      <div class="editor-body">
+      <div class="editor-body" @click="handleEditorClick">
         <!-- MdEditor reads `preview` only when it mounts, so split and edit
              use separate instances (`:key`); preview is its own component. -->
         <MdPreview
@@ -369,6 +378,17 @@ function handleDelete() {
 
 .markdown-editor :deep(.md-editor-mermaid) {
   overflow-x: auto;
+}
+
+.markdown-editor :deep(.wiki-link) {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.markdown-editor :deep(.wiki-link:hover) {
+  color: var(--el-color-primary-dark-2);
 }
 
 .editor-empty {

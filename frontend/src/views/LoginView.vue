@@ -117,6 +117,8 @@ async function handleSubmit() {
       <div class="auth-footer">
         <span>还没有账号？</span>
         <RouterLink to="/register">去注册</RouterLink>
+        <span class="footer-sep">·</span>
+        <RouterLink to="/about">关于</RouterLink>
       </div>
     </el-card>
   </div>
@@ -151,5 +153,9 @@ async function handleSubmit() {
   gap: 4px;
   font-size: 14px;
   color: #606266;
+}
+
+.footer-sep {
+  color: #c0c4cc;
 }
 </style>

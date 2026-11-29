@@ -103,6 +103,30 @@ async function handleSelectNote(noteId: string) {
   await runNotesAction(() => notes.openNote(noteId))
 }
 
+async function handleOpenWiki(title: string) {
+  const normalized = title.trim()
+  if (!normalized) return
+  await runNotesAction(async () => {
+    let matches = notes.notes.filter((note) => note.title === normalized)
+    if (matches.length === 0) {
+      matches = await notes.findNotesByTitle(normalized)
+    }
+    if (matches.length === 0) {
+      ElMessage.warning(`未找到笔记：${normalized}`)
+      return
+    }
+    const currentFolder = notes.selectedNote?.folderId ?? null
+    const sameFolder = matches.filter((note) => note.folderId === currentFolder)
+    const target =
+      matches.length === 1 ? matches[0] : sameFolder.length === 1 ? sameFolder[0] : undefined
+    if (!target) {
+      ElMessage.warning(`标题「${normalized}」对应多篇笔记，请从左侧选择`)
+      return
+    }
+    await handleSelectNote(target.noteId)
+  })
+}
+
 async function handleSave(payload: NoteSavePayload) {
   saving.value = true
   try {
@@ -197,6 +221,10 @@ function handleOpenGraph() {
   router.push({ name: 'graph' })
 }
 
+function handleOpenAbout() {
+  router.push({ name: 'about' })
+}
+
 onMounted(async () => {
   await runNotesAction(async () => {
     await notes.loadWorkspace()
@@ -243,6 +271,7 @@ onMounted(async () => {
       @create-folder="handleCreateFolder"
       @create-tag="handleCreateTag"
       @open-graph="handleOpenGraph"
+      @open-about="handleOpenAbout"
       @logout="handleLogout"
     />
 
@@ -255,6 +284,7 @@ onMounted(async () => {
         @save="handleSave"
         @delete="handleDelete"
         @open-note="handleSelectNote"
+        @open-wiki="handleOpenWiki"
         @dirty-change="editorDirty = $event"
       />
     </section>
