@@ -60,6 +60,9 @@ class NoteServiceTest {
     @Mock
     TagMapper tagMapper;
 
+    @Mock
+    NoteLinkService noteLinkService;
+
     @InjectMocks
     NoteService noteService;
 

@@ -23,6 +23,7 @@ const emit = defineEmits<{
     },
   ]
   delete: [payload: { noteId: string; version: number }]
+  'open-note': [noteId: string]
   'dirty-change': [dirty: boolean]
 }>()
 
@@ -194,6 +195,37 @@ function handleDelete() {
           <el-tag size="small" type="info">v{{ note.version }}</el-tag>
           <el-tag size="small" :type="indexStatusType">{{ note.indexStatus }}</el-tag>
         </div>
+
+        <div
+          v-if="note.outgoingLinks.length || note.backlinks.length"
+          class="editor-links"
+        >
+          <div v-if="note.outgoingLinks.length" class="editor-link-group">
+            <span class="editor-link-label">出链</span>
+            <el-tag
+              v-for="link in note.outgoingLinks"
+              :key="link.noteId"
+              size="small"
+              class="editor-link"
+              @click="emit('open-note', link.noteId)"
+            >
+              {{ link.title }}
+            </el-tag>
+          </div>
+          <div v-if="note.backlinks.length" class="editor-link-group">
+            <span class="editor-link-label">反链</span>
+            <el-tag
+              v-for="link in note.backlinks"
+              :key="link.noteId"
+              size="small"
+              type="info"
+              class="editor-link"
+              @click="emit('open-note', link.noteId)"
+            >
+              {{ link.title }}
+            </el-tag>
+          </div>
+        </div>
       </header>
 
       <div class="editor-body">
@@ -282,6 +314,29 @@ function handleDelete() {
 
 .editor-mode {
   margin-right: auto;
+}
+
+.editor-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.editor-link-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.editor-link-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.editor-link {
+  cursor: pointer;
 }
 
 .editor-body {

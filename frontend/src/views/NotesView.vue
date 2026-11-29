@@ -107,6 +107,9 @@ async function handleSave(payload: NoteSavePayload) {
   try {
     await notes.saveNote(payload)
     ElMessage.success('笔记已保存')
+    if (notes.lastLinkWarnings.length) {
+      ElMessage.warning(`链接提示：${notes.lastLinkWarnings.join('；')}`)
+    }
   } catch (error) {
     const message = toMessage(error)
     if (message.includes('版本冲突')) {
@@ -233,6 +236,7 @@ onMounted(async () => {
         :saving="saving"
         @save="handleSave"
         @delete="handleDelete"
+        @open-note="handleSelectNote"
         @dirty-change="editorDirty = $event"
       />
     </section>

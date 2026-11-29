@@ -12,5 +12,7 @@ public record NoteDetailResponse(
         @JsonSerialize(using = ToStringSerializer.class) Long folderId,
         Integer version,
         String indexStatus,
-        List<NoteTagResponse> tags) {
+        List<NoteTagResponse> tags,
+        List<NoteLinkResponse> outgoingLinks,
+        List<NoteLinkResponse> backlinks) {
 }

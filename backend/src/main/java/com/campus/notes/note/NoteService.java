@@ -44,13 +44,16 @@ public class NoteService {
     private final NoteTagMapper noteTagMapper;
     private final FolderMapper folderMapper;
     private final TagMapper tagMapper;
+    private final NoteLinkService noteLinkService;
 
     public NoteService(NoteMapper noteMapper, NoteTagMapper noteTagMapper,
-                       FolderMapper folderMapper, TagMapper tagMapper) {
+                       FolderMapper folderMapper, TagMapper tagMapper,
+                       NoteLinkService noteLinkService) {
         this.noteMapper = noteMapper;
         this.noteTagMapper = noteTagMapper;
         this.folderMapper = folderMapper;
         this.tagMapper = tagMapper;
+        this.noteLinkService = noteLinkService;
     }
 
     @Transactional
@@ -75,9 +78,11 @@ public class NoteService {
         noteMapper.insert(note);
 
         insertNoteTags(note.getNoteId(), tagIds);
+        List<String> linkWarnings = noteLinkService.rebuild(
+                userId, note.getNoteId(), folderId, contentMd);
 
         return new NoteSaveResponse(note.getNoteId(), FIRST_VERSION, INDEX_STATUS_PENDING,
-                List.of());
+                linkWarnings == null ? List.of() : linkWarnings);
     }
 
     @Transactional
@@ -122,8 +127,10 @@ public class NoteService {
         noteTagMapper.delete(Wrappers.<NoteTag>lambdaQuery()
                 .eq(NoteTag::getNoteId, noteId));
         insertNoteTags(noteId, tagIds);
+        List<String> linkWarnings = noteLinkService.rebuild(userId, noteId, folderId, contentMd);
 
-        return new NoteSaveResponse(noteId, nextVersion, note.getIndexStatus(), List.of());
+        return new NoteSaveResponse(noteId, nextVersion, note.getIndexStatus(),
+                linkWarnings == null ? List.of() : linkWarnings);
     }
 
     @Transactional
@@ -163,6 +170,10 @@ public class NoteService {
 
         List<NoteTag> noteTags = noteTagMapper.selectList(
                 Wrappers.<NoteTag>lambdaQuery().eq(NoteTag::getNoteId, noteId));
+        NoteLinkService.NoteLinks links = noteLinkService.getLinks(userId, noteId);
+        if (links == null) {
+            links = NoteLinkService.NoteLinks.empty();
+        }
 
         return new NoteDetailResponse(
                 note.getNoteId(),
@@ -171,7 +182,9 @@ public class NoteService {
                 note.getFolderId(),
                 note.getContentVersion(),
                 note.getIndexStatus(),
-                toTagResponses(noteTags));
+                toTagResponses(noteTags),
+                links.outgoingLinks(),
+                links.backlinks());
     }
 
     public NoteListResponse list(Long userId, String keyword, Long folderId, Long tagId,

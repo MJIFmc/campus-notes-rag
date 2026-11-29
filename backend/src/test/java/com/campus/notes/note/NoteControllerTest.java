@@ -37,6 +37,7 @@ import com.campus.notes.common.ErrorCode;
 import com.campus.notes.common.GlobalExceptionHandler;
 import com.campus.notes.note.dto.NoteDeleteResponse;
 import com.campus.notes.note.dto.NoteDetailResponse;
+import com.campus.notes.note.dto.NoteLinkResponse;
 import com.campus.notes.note.dto.NoteListResponse;
 import com.campus.notes.note.dto.NoteSaveResponse;
 import com.campus.notes.note.dto.NoteSummaryResponse;
@@ -138,7 +139,9 @@ class NoteControllerTest {
     void getReturns200WithStringIdAndTags() throws Exception {
         when(noteService.get(9L, 7L)).thenReturn(new NoteDetailResponse(
                 7L, "hello", "# hi", 3L, 2, "PENDING",
-                List.of(new NoteTagResponse(3L, "java"), new NoteTagResponse(4L, "rust"))));
+                List.of(new NoteTagResponse(3L, "java"), new NoteTagResponse(4L, "rust")),
+                List.of(new NoteLinkResponse(11L, "outgoing")),
+                List.of(new NoteLinkResponse(12L, "backlink"))));
 
         mockMvc.perform(get("/api/notes/7")
                         .with(authentication(authentication)))
@@ -153,7 +156,11 @@ class NoteControllerTest {
                 .andExpect(jsonPath("$.data.tags.length()").value(2))
                 .andExpect(jsonPath("$.data.tags[0].tagId").value("3"))
                 .andExpect(jsonPath("$.data.tags[0].name").value("java"))
-                .andExpect(jsonPath("$.data.tags[1].tagId").value("4"));
+                .andExpect(jsonPath("$.data.tags[1].tagId").value("4"))
+                .andExpect(jsonPath("$.data.outgoingLinks[0].noteId").value("11"))
+                .andExpect(jsonPath("$.data.outgoingLinks[0].title").value("outgoing"))
+                .andExpect(jsonPath("$.data.backlinks[0].noteId").value("12"))
+                .andExpect(jsonPath("$.data.backlinks[0].title").value("backlink"));
 
         verify(noteService).get(9L, 7L);
     }

@@ -43,6 +43,8 @@ const detail: NoteDetail = {
   version: 3,
   indexStatus: 'PENDING',
   tags: [tag],
+  outgoingLinks: [],
+  backlinks: [],
 }
 
 function emptyList(): NoteList {
