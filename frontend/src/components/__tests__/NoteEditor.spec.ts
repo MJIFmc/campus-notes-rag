@@ -62,6 +62,8 @@ const note: NoteDetail = {
   version: 3,
   indexStatus: 'PENDING',
   tags: [{ tagId: 't1', name: 'Java' }],
+  outgoingLinks: [],
+  backlinks: [],
 }
 
 interface EditorProps {
@@ -244,6 +246,8 @@ describe('NoteEditor', () => {
       version: 7,
       indexStatus: 'INDEXED',
       tags: [{ tagId: 't2', name: '算法' }],
+      outgoingLinks: [],
+      backlinks: [],
     }
     await wrapper.setProps({ note: other })
 
@@ -328,6 +332,8 @@ describe('NoteEditor', () => {
       version: 7,
       indexStatus: 'INDEXED',
       tags: [{ tagId: 't2', name: '算法' }],
+      outgoingLinks: [],
+      backlinks: [],
     }
     await wrapper.setProps({ note: other })
 

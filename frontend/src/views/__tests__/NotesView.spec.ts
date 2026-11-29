@@ -34,6 +34,8 @@ const noteA: NoteDetail = {
   version: 3,
   indexStatus: 'PENDING',
   tags: [],
+  outgoingLinks: [],
+  backlinks: [],
 }
 const noteB: NoteDetail = {
   noteId: 'n2',
@@ -43,6 +45,8 @@ const noteB: NoteDetail = {
   version: 1,
   indexStatus: 'PENDING',
   tags: [],
+  outgoingLinks: [],
+  backlinks: [],
 }
 
 const NoteEditorStub = defineComponent({

@@ -38,6 +38,8 @@ const noteDetail: NoteDetail = {
   version: 2,
   indexStatus: 'PENDING',
   tags: [{ tagId: '3', name: '高数' }],
+  outgoingLinks: [],
+  backlinks: [],
 }
 
 const saveResponse: NoteSaveResponse = {

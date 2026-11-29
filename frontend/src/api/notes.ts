@@ -19,6 +19,11 @@ export interface NoteSummary {
   version: number
 }
 
+export interface NoteLink {
+  noteId: string
+  title: string
+}
+
 export interface NoteDetail {
   noteId: string
   title: string
@@ -27,6 +32,8 @@ export interface NoteDetail {
   version: number
   indexStatus: string
   tags: Tag[]
+  outgoingLinks: NoteLink[]
+  backlinks: NoteLink[]
 }
 
 export interface NoteList {

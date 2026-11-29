@@ -25,6 +25,7 @@ export const useNotesStore = defineStore('notes', () => {
   const tagId = ref<string | null>(null)
   const selectedNote = ref<NoteDetail | null>(null)
   const loading = ref(false)
+  const lastLinkWarnings = ref<string[]>([])
 
   // The folder an explicitly created note should go into: the selected folder
   // wins, then the open note's folder, then the root.
@@ -144,6 +145,7 @@ export const useNotesStore = defineStore('notes', () => {
   }) {
     const current = selectedNote.value
     if (!current) throw new Error('未选择笔记')
+    lastLinkWarnings.value = []
     const saved = await updateNote(current.noteId, {
       title: payload ? payload.title : current.title,
       contentMd: payload ? payload.contentMd : current.contentMd,
@@ -151,6 +153,7 @@ export const useNotesStore = defineStore('notes', () => {
       tagIds: payload ? payload.tagIds : current.tags.map((tag) => tag.tagId),
       version: current.version,
     })
+    lastLinkWarnings.value = saved.linkWarnings
     await loadNotes()
     return openNote(saved.noteId)
   }
@@ -195,6 +198,7 @@ export const useNotesStore = defineStore('notes', () => {
     tagId,
     selectedNote,
     loading,
+    lastLinkWarnings,
     newNoteFolderId,
     loadWorkspace,
     loadNotes,
