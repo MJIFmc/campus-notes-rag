@@ -8,11 +8,11 @@ function render(source: string): string {
 
 describe('wikiLinksPlugin', () => {
   it('renders a wiki link with the target title as a data attribute', () => {
-    const html = render('[[Java OOP 01 基础篇]]')
+    const html = render('[[示例笔记]]')
 
     expect(html).toContain('class="wiki-link"')
-    expect(html).toContain('data-wiki-title="Java OOP 01 基础篇"')
-    expect(html).toContain('>Java OOP 01 基础篇</a>')
+    expect(html).toContain('data-wiki-title="示例笔记"')
+    expect(html).toContain('>示例笔记</a>')
   })
 
   it('supports aliases and heading anchors', () => {
