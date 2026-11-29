@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import '@/utils/markdownConfig'
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
@@ -24,6 +24,7 @@ interface NoteDeletePayload {
 const auth = useAuthStore()
 const notes = useNotesStore()
 const router = useRouter()
+const route = useRoute()
 const saving = ref(false)
 const editorDirty = ref(false)
 
@@ -192,9 +193,25 @@ async function handleLogout() {
   await router.push({ name: 'login' })
 }
 
+function handleOpenGraph() {
+  router.push({ name: 'graph' })
+}
+
 onMounted(async () => {
   await runNotesAction(async () => {
     await notes.loadWorkspace()
+    // The graph deep-links here with ?note=<id>; honor it when the note is in
+    // the loaded list, otherwise fall back to the normal auto-open below.
+    const requestedNoteId = typeof route.query.note === 'string' ? route.query.note : null
+    const requestedNote = requestedNoteId
+      ? notes.notes.find((note) => note.noteId === requestedNoteId)
+      : undefined
+    if (requestedNote) {
+      if (notes.selectedNote?.noteId !== requestedNote.noteId) {
+        await notes.openNote(requestedNote.noteId)
+      }
+      return
+    }
     const first = notes.notes[0]
     if (!notes.selectedNote && first) {
       await notes.openNote(first.noteId)
@@ -225,6 +242,7 @@ onMounted(async () => {
       @new-note="handleNewNote"
       @create-folder="handleCreateFolder"
       @create-tag="handleCreateTag"
+      @open-graph="handleOpenGraph"
       @logout="handleLogout"
     />
 

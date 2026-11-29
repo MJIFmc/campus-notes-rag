@@ -28,6 +28,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory(import
         meta: { requiresAuth: true },
       },
       {
+        path: '/graph',
+        name: 'graph',
+        component: () => import('@/views/GraphView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
         path: '/login',
         name: 'login',
         component: () => import('@/views/LoginView.vue'),

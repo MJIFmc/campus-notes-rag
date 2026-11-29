@@ -24,6 +24,7 @@ vi.mock('@/api/notes', () => ({
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
+  useRoute: () => ({ query: {} }),
 }))
 
 const noteA: NoteDetail = {
