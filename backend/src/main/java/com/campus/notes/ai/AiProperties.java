@@ -68,6 +68,10 @@ public class AiProperties {
             return genericKey;
         }
         boolean useGlm = provider != null && "glm".equalsIgnoreCase(provider.trim());
+        if (!useGlm && (provider == null || provider.isBlank()
+                || !"deepseek".equalsIgnoreCase(provider.trim()))) {
+            return "";
+        }
         String providerKey = nonBlankKey(useGlm ? glmApiKey : deepseekApiKey);
         return providerKey == null ? "" : providerKey;
     }

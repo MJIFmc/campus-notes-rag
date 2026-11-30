@@ -21,4 +21,15 @@ public class RagConfig {
         executor.initialize();
         return executor;
     }
+
+    @Bean(name = "reindexExecutor")
+    ThreadPoolTaskExecutor reindexExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(1000);
+        executor.setThreadNamePrefix("note-reindex-");
+        executor.initialize();
+        return executor;
+    }
 }

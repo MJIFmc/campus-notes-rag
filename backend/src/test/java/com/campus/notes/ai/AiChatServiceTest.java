@@ -89,12 +89,18 @@ class AiChatServiceTest {
         AiChatResponse response = service.ask(USER_ID, "问题", 10);
 
         assertThat(response.answer()).hasSize(8000);
-        assertThat(response.sources()).hasSize(10).allSatisfy(source -> {
+        assertThat(response.sources()).hasSizeLessThanOrEqualTo(10).allSatisfy(source -> {
             assertThat(source.title()).hasSize(201).endsWith("…");
             assertThat(source.heading()).hasSize(201).endsWith("…");
         });
+        assertThat(response.sources()).hasSizeLessThan(10);
         assertThat(chatClient.userPrompt.length()).isLessThanOrEqualTo(12000);
         assertThat(chatClient.userPrompt).contains("问题：问题");
+        for (int index = 1; index <= response.sources().size(); index++) {
+            assertThat(chatClient.userPrompt).contains("[" + index + "]");
+        }
+        assertThat(chatClient.userPrompt)
+                .doesNotContain("[" + (response.sources().size() + 1) + "]\n");
     }
 
     @Test

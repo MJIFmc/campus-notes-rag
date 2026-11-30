@@ -20,7 +20,7 @@ public class NoteIndexListener {
         noteIndexService.indexNote(event.userId(), event.noteId(), event.contentVersion());
     }
 
-    @Async("indexExecutor")
+    @Async("reindexExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onReindexAll(NoteReindexAllEvent event) {
         noteIndexService.reindexAll(event.userId());

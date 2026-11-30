@@ -8,6 +8,7 @@ import com.campus.notes.common.ErrorCode;
 import com.campus.notes.rag.RagSearchService;
 import com.campus.notes.rag.dto.RagSearchResponse;
 import com.campus.notes.rag.dto.RagSearchResultResponse;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
@@ -61,7 +62,8 @@ public class AiChatService {
             return new AiChatResponse(NO_SOURCE_ANSWER, List.of());
         }
 
-        List<AiSourceResponse> sources = results.stream()
+        Prompt prompt = buildUserPrompt(results, normalizedQuestion);
+        List<AiSourceResponse> sources = prompt.included().stream()
                 .map(result -> new AiSourceResponse(
                         result.noteId(),
                         truncate(result.title(), MAX_TITLE_LENGTH),
@@ -70,7 +72,7 @@ public class AiChatService {
                 .toList();
         String answer;
         try {
-            answer = chatClient.chat(SYSTEM_PROMPT, buildUserPrompt(results, normalizedQuestion));
+            answer = chatClient.chat(SYSTEM_PROMPT, prompt.text());
         } catch (BusinessException ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -93,13 +95,14 @@ public class AiChatService {
                 apiKey != null && !apiKey.isBlank());
     }
 
-    private static String buildUserPrompt(List<RagSearchResultResponse> results, String question) {
+    private static Prompt buildUserPrompt(List<RagSearchResultResponse> results, String question) {
         String header = "请依据以下编号来源回答问题，并在回答中引用来源编号。\n\n";
         String questionSection = "\n\n问题：" + question;
         int sourceBudget = Math.max(0,
                 MAX_PROMPT_LENGTH - header.length() - questionSection.length());
         StringBuilder sources = new StringBuilder();
-        for (int index = 0; index < results.size() && sources.length() < sourceBudget; index++) {
+        List<RagSearchResultResponse> included = new ArrayList<>();
+        for (int index = 0; index < results.size(); index++) {
             RagSearchResultResponse result = results.get(index);
             String block = "[" + (index + 1) + "]\n"
                     + "标题：" + truncate(result.title(), MAX_TITLE_LENGTH) + "\n"
@@ -107,12 +110,15 @@ public class AiChatService {
                     + "内容：" + truncate(result.content(), MAX_SOURCE_CONTENT_LENGTH) + "\n\n";
             int remaining = sourceBudget - sources.length();
             if (block.length() > remaining) {
-                sources.append(block, 0, remaining);
                 break;
             }
             sources.append(block);
+            included.add(result);
         }
-        return header + sources + questionSection;
+        return new Prompt(header + sources + questionSection, List.copyOf(included));
+    }
+
+    private record Prompt(String text, List<RagSearchResultResponse> included) {
     }
 
     private static String truncate(String content, int maxLength) {
