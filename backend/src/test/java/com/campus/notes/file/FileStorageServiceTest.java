@@ -3,17 +3,21 @@ package com.campus.notes.file;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
@@ -201,6 +206,90 @@ class FileStorageServiceTest {
 
         assertThat(response.deleted()).isTrue();
         verify(fileAssetMapper).delete(any());
+    }
+
+    @Test
+    void failedCopyDeletesPartialFile() throws Exception {
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(false);
+        when(file.getSize()).thenReturn(2L);
+        when(file.getOriginalFilename()).thenReturn("broken.txt");
+        InputStream brokenInput = new InputStream() {
+            private boolean firstRead = true;
+
+            @Override
+            public int read(byte[] bytes, int offset, int length) throws IOException {
+                if (firstRead) {
+                    firstRead = false;
+                    bytes[offset] = 'x';
+                    return 1;
+                }
+                throw new IOException("read failed");
+            }
+
+            @Override
+            public int read() {
+                return 'x';
+            }
+        };
+        when(file.getInputStream()).thenReturn(brokenInput);
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_ERROR));
+
+        try (var paths = Files.list(tempDir.resolve("9"))) {
+            assertThat(paths.toList()).isEmpty();
+        }
+        verifyNoInteractions(fileAssetMapper);
+    }
+
+    @Test
+    void uploadRejectsSymlinkedUserDirectory() throws Exception {
+        Path uploadRoot = Files.createDirectories(tempDir.resolve("uploads"));
+        Path outside = Files.createDirectories(tempDir.resolve("outside"));
+        properties.setUploadDir(uploadRoot);
+        createSymlinkOrAbort(uploadRoot.resolve("9"), outside);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "notes.txt", "text/plain", new byte[] {1});
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+
+        verifyNoInteractions(fileAssetMapper);
+        try (var paths = Files.list(outside)) {
+            assertThat(paths.toList()).isEmpty();
+        }
+    }
+
+    @Test
+    void downloadAndDeleteRejectSymlinkedTarget() throws Exception {
+        Path uploadRoot = Files.createDirectories(tempDir.resolve("uploads"));
+        Path userDirectory = Files.createDirectories(uploadRoot.resolve("9"));
+        Path outside = Files.writeString(tempDir.resolve("outside.txt"), "secret");
+        properties.setUploadDir(uploadRoot);
+        createSymlinkOrAbort(userDirectory.resolve("stored.txt"), outside);
+        when(fileAssetMapper.selectOne(any())).thenReturn(asset("stored.txt"));
+
+        assertThatThrownBy(() -> fileStorageService.download(9L, 12L))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+        assertThatThrownBy(() -> fileStorageService.delete(9L, 12L))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+
+        assertThat(Files.readString(outside)).isEqualTo("secret");
+        assertThat(userDirectory.resolve("stored.txt")).isSymbolicLink();
+        verify(fileAssetMapper, never()).delete(any());
+    }
+
+    private static void createSymlinkOrAbort(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | IOException | SecurityException e) {
+            Assumptions.assumeTrue(false, "Symbolic links are not supported: " + e.getMessage());
+        }
     }
 
     private static FileAsset asset(String storedName) {

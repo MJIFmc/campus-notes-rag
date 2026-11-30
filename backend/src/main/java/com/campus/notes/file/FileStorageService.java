@@ -2,7 +2,10 @@ package com.campus.notes.file;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -65,13 +68,17 @@ public class FileStorageService {
         }
 
         String storedName = UUID.randomUUID() + "." + extension;
-        Path target = storedPath(userId, storedName);
-        try {
-            Files.createDirectories(target.getParent());
-            try (InputStream input = file.getInputStream()) {
-                Files.copy(input, target);
-            }
+        Path uploadRoot = storageRoot();
+        Path userDirectory = userDirectory(uploadRoot, userId);
+        Path target = storedPath(userDirectory, storedName);
+        try (InputStream input = file.getInputStream()) {
+            // Without REPLACE_EXISTING this is a create-new copy and will not follow an
+            // existing target, including a symbolic link.
+            Files.copy(input, target);
+        } catch (FileAlreadyExistsException e) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件保存失败");
         } catch (IOException e) {
+            cleanupFailedUpload(target, e);
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件保存失败");
         }
 
@@ -85,11 +92,7 @@ public class FileStorageService {
         try {
             fileAssetMapper.insert(asset);
         } catch (RuntimeException e) {
-            try {
-                Files.deleteIfExists(target);
-            } catch (IOException cleanupException) {
-                e.addSuppressed(cleanupException);
-            }
+            cleanupFailedUpload(target, e);
             throw e;
         }
         return toResponse(asset);
@@ -97,16 +100,19 @@ public class FileStorageService {
 
     public FileDownload download(Long userId, Long fileId) {
         FileAsset asset = requireOwnedFile(userId, fileId);
-        Path path = storedPath(userId, asset.getStoredName());
-        if (!Files.isRegularFile(path)) {
+        Path uploadRoot = storageRoot();
+        Path userDirectory = userDirectory(uploadRoot, userId);
+        Path target = storedPath(userDirectory, asset.getStoredName());
+        Path realTarget = realTarget(uploadRoot, userDirectory, target);
+        if (!Files.isRegularFile(realTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
         try {
             return new FileDownload(
-                    new FileSystemResource(path),
+                    new FileSystemResource(realTarget),
                     asset.getOriginalName(),
                     contentType(asset.getContentType()),
-                    Files.size(path));
+                    Files.size(realTarget));
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
         }
@@ -114,11 +120,19 @@ public class FileStorageService {
 
     public FileDeleteResponse delete(Long userId, Long fileId) {
         FileAsset asset = requireOwnedFile(userId, fileId);
-        Path path = storedPath(userId, asset.getStoredName());
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException e) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件删除失败");
+        Path uploadRoot = storageRoot();
+        Path userDirectory = userDirectory(uploadRoot, userId);
+        Path target = storedPath(userDirectory, asset.getStoredName());
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            Path realTarget = realTarget(uploadRoot, userDirectory, target);
+            if (!Files.isRegularFile(realTarget, LinkOption.NOFOLLOW_LINKS)) {
+                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+            }
+            try {
+                Files.delete(realTarget);
+            } catch (IOException e) {
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件删除失败");
+            }
         }
         fileAssetMapper.delete(Wrappers.<FileAsset>lambdaQuery()
                 .eq(FileAsset::getFileId, fileId)
@@ -137,17 +151,69 @@ public class FileStorageService {
         return asset;
     }
 
-    private Path storedPath(Long userId, String storedName) {
-        Path uploadRoot = properties.getUploadDir().toAbsolutePath().normalize();
-        Path userDirectory = uploadRoot.resolve(String.valueOf(userId)).normalize();
+    private Path storageRoot() {
+        try {
+            Path configuredRoot = properties.getUploadDir().toAbsolutePath().normalize();
+            Files.createDirectories(configuredRoot);
+            return configuredRoot.toRealPath();
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件存储不可用");
+        }
+    }
+
+    private Path userDirectory(Path uploadRoot, Long userId) {
+        Path directory = uploadRoot.resolve(String.valueOf(userId)).normalize();
+        if (directory.equals(uploadRoot)
+                || !directory.startsWith(uploadRoot)
+                || Files.isSymbolicLink(directory)) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        try {
+            Files.createDirectories(directory);
+            if (Files.isSymbolicLink(directory)) {
+                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+            }
+            Path realDirectory = directory.toRealPath();
+            if (realDirectory.equals(uploadRoot) || !realDirectory.startsWith(uploadRoot)) {
+                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+            }
+            return realDirectory;
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件存储不可用");
+        }
+    }
+
+    private Path storedPath(Path userDirectory, String storedName) {
         Path target = userDirectory.resolve(storedName).normalize();
-        if (userDirectory.equals(uploadRoot)
-                || !userDirectory.startsWith(uploadRoot)
-                || target.equals(userDirectory)
-                || !target.startsWith(userDirectory)) {
+        if (target.equals(userDirectory) || !target.startsWith(userDirectory)) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
         return target;
+    }
+
+    private Path realTarget(Path uploadRoot, Path userDirectory, Path target) {
+        if (Files.isSymbolicLink(target)) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        try {
+            Path realTarget = target.toRealPath();
+            if (!realTarget.startsWith(uploadRoot) || !realTarget.startsWith(userDirectory)) {
+                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+            }
+            return realTarget;
+        } catch (NoSuchFileException e) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
+        }
+    }
+
+    private static void cleanupFailedUpload(Path target, Exception failure) {
+        try {
+            Files.deleteIfExists(target);
+        } catch (IOException cleanupException) {
+            failure.addSuppressed(cleanupException);
+        }
     }
 
     private static String baseName(String originalName) {
