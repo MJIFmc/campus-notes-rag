@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +27,8 @@ import com.campus.notes.note.dto.NoteSaveResponse;
 import com.campus.notes.note.dto.NoteSummaryResponse;
 import com.campus.notes.note.dto.NoteTagResponse;
 import com.campus.notes.note.dto.UpdateNoteRequest;
+import com.campus.notes.rag.NoteIndexEvent;
+import com.campus.notes.rag.NoteIndexService;
 import com.campus.notes.tag.Tag;
 import com.campus.notes.tag.TagMapper;
 
@@ -45,15 +48,20 @@ public class NoteService {
     private final FolderMapper folderMapper;
     private final TagMapper tagMapper;
     private final NoteLinkService noteLinkService;
+    private final NoteIndexService noteIndexService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public NoteService(NoteMapper noteMapper, NoteTagMapper noteTagMapper,
                        FolderMapper folderMapper, TagMapper tagMapper,
-                       NoteLinkService noteLinkService) {
+                       NoteLinkService noteLinkService, NoteIndexService noteIndexService,
+                       ApplicationEventPublisher eventPublisher) {
         this.noteMapper = noteMapper;
         this.noteTagMapper = noteTagMapper;
         this.folderMapper = folderMapper;
         this.tagMapper = tagMapper;
         this.noteLinkService = noteLinkService;
+        this.noteIndexService = noteIndexService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -80,6 +88,7 @@ public class NoteService {
         insertNoteTags(note.getNoteId(), tagIds);
         List<String> linkWarnings = noteLinkService.rebuild(
                 userId, note.getNoteId(), folderId, contentMd);
+        eventPublisher.publishEvent(new NoteIndexEvent(userId, note.getNoteId()));
 
         return new NoteSaveResponse(note.getNoteId(), FIRST_VERSION, INDEX_STATUS_PENDING,
                 linkWarnings == null ? List.of() : linkWarnings);
@@ -118,7 +127,8 @@ public class NoteService {
                 .eq(Note::getIsDeleted, false)
                 .eq(Note::getContentVersion, version)
                 .set(Note::getFolderId, folderId)
-                .set(Note::getContentVersion, nextVersion);
+                .set(Note::getContentVersion, nextVersion)
+                .set(Note::getIndexStatus, INDEX_STATUS_PENDING);
         int updated = noteMapper.update(update, wrapper);
         if (updated == 0) {
             throw new BusinessException(ErrorCode.VERSION_CONFLICT);
@@ -128,8 +138,9 @@ public class NoteService {
                 .eq(NoteTag::getNoteId, noteId));
         insertNoteTags(noteId, tagIds);
         List<String> linkWarnings = noteLinkService.rebuild(userId, noteId, folderId, contentMd);
+        eventPublisher.publishEvent(new NoteIndexEvent(userId, noteId));
 
-        return new NoteSaveResponse(noteId, nextVersion, note.getIndexStatus(),
+        return new NoteSaveResponse(noteId, nextVersion, INDEX_STATUS_PENDING,
                 linkWarnings == null ? List.of() : linkWarnings);
     }
 
@@ -158,6 +169,7 @@ public class NoteService {
 
         noteTagMapper.delete(Wrappers.<NoteTag>lambdaQuery()
                 .eq(NoteTag::getNoteId, noteId));
+        noteIndexService.deleteChunks(userId, noteId);
 
         return new NoteDeleteResponse(true);
     }

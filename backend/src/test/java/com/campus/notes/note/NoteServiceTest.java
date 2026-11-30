@@ -21,6 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -39,6 +40,8 @@ import com.campus.notes.note.dto.NoteSaveResponse;
 import com.campus.notes.note.dto.NoteSummaryResponse;
 import com.campus.notes.note.dto.NoteTagResponse;
 import com.campus.notes.note.dto.UpdateNoteRequest;
+import com.campus.notes.rag.NoteIndexEvent;
+import com.campus.notes.rag.NoteIndexService;
 import com.campus.notes.tag.Tag;
 import com.campus.notes.tag.TagMapper;
 
@@ -62,6 +65,12 @@ class NoteServiceTest {
 
     @Mock
     NoteLinkService noteLinkService;
+
+    @Mock
+    NoteIndexService noteIndexService;
+
+    @Mock
+    ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     NoteService noteService;
@@ -114,6 +123,7 @@ class NoteServiceTest {
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getNoteId).containsOnly(7L);
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getTagId)
                 .containsExactly(1L, 2L);
+        verify(eventPublisher).publishEvent(new NoteIndexEvent(USER_ID, 7L));
     }
 
     @Test
@@ -253,6 +263,7 @@ class NoteServiceTest {
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getTagId)
                 .containsExactly(3L, 4L);
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getNoteId).containsOnly(7L);
+        verify(eventPublisher).publishEvent(new NoteIndexEvent(USER_ID, 7L));
     }
 
     @Test
@@ -349,6 +360,7 @@ class NoteServiceTest {
                 .contains(7L, USER_ID, false, 3, 4);
 
         verify(noteTagMapper).delete(any());
+        verify(noteIndexService).deleteChunks(USER_ID, 7L);
     }
 
     @Test

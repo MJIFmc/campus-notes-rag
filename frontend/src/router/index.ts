@@ -2,9 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteLocationNormalized, RouteLocationRaw, RouterHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
-export async function authGuard(
-  to: RouteLocationNormalized,
-): Promise<true | RouteLocationRaw> {
+export async function authGuard(to: RouteLocationNormalized): Promise<true | RouteLocationRaw> {
   const auth = useAuthStore()
   await auth.initialize()
 
@@ -17,7 +15,9 @@ export async function authGuard(
   return true
 }
 
-export function createAppRouter(history: RouterHistory = createWebHistory(import.meta.env.BASE_URL)) {
+export function createAppRouter(
+  history: RouterHistory = createWebHistory(import.meta.env.BASE_URL),
+) {
   const router = createRouter({
     history,
     routes: [
@@ -31,6 +31,18 @@ export function createAppRouter(history: RouterHistory = createWebHistory(import
         path: '/graph',
         name: 'graph',
         component: () => import('@/views/GraphView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
+        path: '/search',
+        name: 'search',
+        component: () => import('@/views/SearchView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
+        path: '/settings',
+        name: 'settings',
+        component: () => import('@/views/SettingsView.vue'),
         meta: { requiresAuth: true },
       },
       {
