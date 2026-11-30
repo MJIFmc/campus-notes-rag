@@ -34,7 +34,7 @@ public class OpenAiCompatibleChatClient implements AiChatClient {
 
     @Override
     public String chat(String systemPrompt, String userPrompt) {
-        String apiKey = properties.getApiKey();
+        String apiKey = properties.effectiveApiKey();
         if (apiKey == null || apiKey.isBlank()) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR,
                     "AI 服务未配置，请在服务端环境变量中配置 AI_API_KEY");

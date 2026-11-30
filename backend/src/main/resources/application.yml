@@ -29,7 +29,9 @@ ai:
   provider: ${AI_PROVIDER:deepseek}
   base-url: ${AI_BASE_URL:https://api.deepseek.com}
   model: ${AI_MODEL:deepseek-chat}
-  api-key: ${DEEPSEEK_API_KEY:${GLM_API_KEY:${AI_API_KEY:}}}
+  api-key: ${AI_API_KEY:}
+  deepseek-api-key: ${DEEPSEEK_API_KEY:}
+  glm-api-key: ${GLM_API_KEY:}
   timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
 
 jwt:

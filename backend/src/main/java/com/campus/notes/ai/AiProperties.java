@@ -9,6 +9,8 @@ public class AiProperties {
     private String baseUrl = "https://api.deepseek.com";
     private String model = "deepseek-chat";
     private String apiKey = "";
+    private String deepseekApiKey = "";
+    private String glmApiKey = "";
     private int timeoutSeconds = 120;
 
     public String getProvider() {
@@ -41,6 +43,40 @@ public class AiProperties {
 
     public void setApiKey(String apiKey) {
         this.apiKey = apiKey;
+    }
+
+    public String getDeepseekApiKey() {
+        return deepseekApiKey;
+    }
+
+    public void setDeepseekApiKey(String deepseekApiKey) {
+        this.deepseekApiKey = deepseekApiKey;
+    }
+
+    public String getGlmApiKey() {
+        return glmApiKey;
+    }
+
+    public void setGlmApiKey(String glmApiKey) {
+        this.glmApiKey = glmApiKey;
+    }
+
+    public String effectiveApiKey() {
+        String genericKey = nonBlankKey(apiKey);
+        if (genericKey != null) {
+            return genericKey;
+        }
+        boolean useGlm = provider != null && "glm".equalsIgnoreCase(provider.trim());
+        String providerKey = nonBlankKey(useGlm ? glmApiKey : deepseekApiKey);
+        if (providerKey != null) {
+            return providerKey;
+        }
+        String otherProviderKey = nonBlankKey(useGlm ? deepseekApiKey : glmApiKey);
+        return otherProviderKey == null ? "" : otherProviderKey;
+    }
+
+    private static String nonBlankKey(String key) {
+        return key == null || key.isBlank() ? null : key.trim();
     }
 
     public int getTimeoutSeconds() {

@@ -78,7 +78,7 @@ public class AiChatService {
     }
 
     public AiSettingsResponse settings() {
-        String apiKey = properties.getApiKey();
+        String apiKey = properties.effectiveApiKey();
         return new AiSettingsResponse(
                 properties.getProvider(),
                 properties.getBaseUrl(),
