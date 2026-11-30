@@ -40,6 +40,12 @@ export function createAppRouter(
         meta: { requiresAuth: true },
       },
       {
+        path: '/chat',
+        name: 'chat',
+        component: () => import('@/views/ChatView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
         path: '/settings',
         name: 'settings',
         component: () => import('@/views/SettingsView.vue'),

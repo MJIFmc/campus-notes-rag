@@ -88,6 +88,7 @@ const NoteExplorerStub = defineComponent({
     'create-tag',
     'open-graph',
     'open-about',
+    'open-chat',
     'open-search',
     'open-settings',
     'logout',
