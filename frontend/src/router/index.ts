@@ -46,6 +46,12 @@ export function createAppRouter(
         meta: { requiresAuth: true },
       },
       {
+        path: '/files',
+        name: 'files',
+        component: () => import('@/views/FilesView.vue'),
+        meta: { requiresAuth: true },
+      },
+      {
         path: '/settings',
         name: 'settings',
         component: () => import('@/views/SettingsView.vue'),

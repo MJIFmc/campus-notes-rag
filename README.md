@@ -12,6 +12,7 @@
 - 知识图谱（ECharts 力导向图，节点点击跳转笔记）
 - RAG 语义检索（Ollama embedding + Java 余弦相似度）与索引设置页
 - AI 问答（RAG Top-K + DeepSeek/GLM Prompt，带来源引用）
+- 课程资料上传/列表/下载/删除（本地存储、用户隔离）
 
 ## 技术栈
 
@@ -48,7 +49,9 @@ AI_MODEL=glm-4.5
 GLM_API_KEY=your-key
 ```
 
-后端会自动读取项目根目录的 `.env`。未配置 Key 时，笔记、图谱和 RAG 索引仍可用，AI 问答会提示未配置。
+后端会自动读取项目根目录的 `.env`。未配置 Key 时，笔记、图谱、RAG 索引和资料管理仍可用，AI 问答会提示未配置。
+
+资料文件默认存储在 `backend/uploads/`（可用 `FILE_UPLOAD_DIR` 覆盖），该目录已被 gitignore。
 
 ## 测试
 

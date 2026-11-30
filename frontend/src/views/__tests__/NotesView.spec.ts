@@ -90,6 +90,7 @@ const NoteExplorerStub = defineComponent({
     'open-about',
     'open-chat',
     'open-search',
+    'open-files',
     'open-settings',
     'logout',
   ],

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import {
   ChatDotRound,
   Document,
+  Files,
   Folder,
   InfoFilled,
   Plus,
@@ -40,6 +41,7 @@ const emit = defineEmits<{
   'open-about': []
   'open-chat': []
   'open-search': []
+  'open-files': []
   'open-settings': []
   logout: []
 }>()
@@ -156,6 +158,9 @@ function handleClearFilters() {
           @click="emit('open-search')"
         >
           语义搜索
+        </el-button>
+        <el-button class="tool-link" link type="primary" :icon="Files" @click="emit('open-files')">
+          资料
         </el-button>
         <el-button
           class="tool-link"

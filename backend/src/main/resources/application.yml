@@ -6,11 +6,20 @@ spring:
     import:
       - optional:file:.env[.properties]
       - optional:file:../.env[.properties]
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
   datasource:
     url: jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     username: campus
     password: ${MYSQL_PASSWORD:campus123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
+
+file:
+  upload-dir: ${FILE_UPLOAD_DIR:uploads}
+  max-size-bytes: 20971520
+  allowed-extensions: pdf,docx,txt,md,png,jpg,jpeg,webp
 
 mybatis-plus:
   configuration:
