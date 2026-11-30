@@ -2,11 +2,17 @@ package com.campus.notes.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.campus.notes.note.Note;
 import com.campus.notes.note.NoteMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,12 +30,16 @@ class NoteIndexServiceTest {
 
     private static final long USER_ID = 9L;
     private static final long NOTE_ID = 7L;
+    private static final int VERSION = 4;
 
     @Mock
     NoteMapper noteMapper;
 
     @Mock
-    NoteChunkMapper noteChunkMapper;
+    NoteChunkStore noteChunkStore;
+
+    @Mock
+    EmbeddingClient embeddingClient;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -37,32 +47,23 @@ class NoteIndexServiceTest {
     static void initTableInfo() {
         MapperBuilderAssistant assistant =
                 new MapperBuilderAssistant(new MybatisConfiguration(), "");
-        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, Note.class);
-        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
-                assistant, NoteChunk.class);
+        TableInfoHelper.initTableInfo(assistant, Note.class);
+        TableInfoHelper.initTableInfo(assistant, NoteChunk.class);
     }
 
     @Test
-    void indexesChunksAndTransitionsPendingNoteToIndexed() {
+    void indexesChunksAndTransitionsCurrentVersionToIndexed() {
         when(noteMapper.selectOne(any())).thenReturn(note());
         when(noteMapper.update(any(Note.class), any())).thenReturn(1);
-        EmbeddingClient embeddingClient = inputs -> inputs.stream()
-                .map(input -> new float[] {1, 0, 0})
-                .toList();
-        NoteIndexService service = service(embeddingClient);
+        when(embeddingClient.embed(any())).thenReturn(List.of(new float[] {1, 0, 0}));
 
-        service.indexNote(USER_ID, NOTE_ID);
+        service().indexNote(USER_ID, NOTE_ID, VERSION);
 
-        ArgumentCaptor<Note> statusCaptor = ArgumentCaptor.forClass(Note.class);
-        verify(noteMapper, org.mockito.Mockito.times(2))
-                .update(statusCaptor.capture(), any());
-        assertThat(statusCaptor.getAllValues()).extracting(Note::getIndexStatus)
-                .containsExactly("PROCESSING", "INDEXED");
-
-        verify(noteChunkMapper).delete(any());
-        ArgumentCaptor<NoteChunk> chunkCaptor = ArgumentCaptor.forClass(NoteChunk.class);
-        verify(noteChunkMapper).insert(chunkCaptor.capture());
-        NoteChunk chunk = chunkCaptor.getValue();
+        assertStatuses("PROCESSING", "INDEXED");
+        ArgumentCaptor<List<NoteChunk>> chunksCaptor = listCaptor();
+        verify(noteChunkStore).replace(eq(USER_ID), eq(NOTE_ID), chunksCaptor.capture());
+        assertThat(chunksCaptor.getValue()).hasSize(1);
+        NoteChunk chunk = chunksCaptor.getValue().get(0);
         assertThat(chunk.getUserId()).isEqualTo(USER_ID);
         assertThat(chunk.getNoteId()).isEqualTo(NOTE_ID);
         assertThat(chunk.getChunkIndex()).isZero();
@@ -73,38 +74,98 @@ class NoteIndexServiceTest {
     }
 
     @Test
-    void embeddingFailureMarksNoteFailedWithoutChangingNoteContent() {
-        Note note = note();
-        when(noteMapper.selectOne(any())).thenReturn(note);
+    void embeddingFailureMarksCurrentVersionFailedWithoutReplacingChunks() {
+        when(noteMapper.selectOne(any())).thenReturn(note());
         when(noteMapper.update(any(Note.class), any())).thenReturn(1);
-        EmbeddingClient embeddingClient = inputs -> {
-            throw new IllegalStateException("Ollama offline");
-        };
-        NoteIndexService service = service(embeddingClient);
+        when(embeddingClient.embed(any())).thenThrow(new IllegalStateException("Ollama offline"));
 
-        service.indexNote(USER_ID, NOTE_ID);
+        service().indexNote(USER_ID, NOTE_ID, VERSION);
 
+        assertStatuses("PROCESSING", "FAILED");
+        verify(noteChunkStore, never()).replace(any(), any(), any());
+    }
+
+    @Test
+    void staleJobDoesNotStartProcessingOrTouchChunks() {
+        when(noteMapper.selectOne(any())).thenReturn(null);
+
+        service().indexNote(USER_ID, NOTE_ID, VERSION);
+
+        verify(noteMapper, never()).update(any(Note.class), any());
+        verifyNoInteractions(embeddingClient, noteChunkStore);
+    }
+
+    @Test
+    void jobStaleAfterEmbeddingDoesNotReplaceChunksOrFinishStatus() {
+        when(noteMapper.selectOne(any())).thenReturn(note(), null);
+        when(noteMapper.update(any(Note.class), any())).thenReturn(1);
+        when(embeddingClient.embed(any())).thenReturn(List.of(new float[] {1, 0, 0}));
+
+        service().indexNote(USER_ID, NOTE_ID, VERSION);
+
+        assertStatuses("PROCESSING");
+        verify(noteChunkStore, never()).replace(any(), any(), any());
+    }
+
+    @Test
+    void chunkPersistenceFailureMarksCurrentVersionFailed() {
+        when(noteMapper.selectOne(any())).thenReturn(note());
+        when(noteMapper.update(any(Note.class), any())).thenReturn(1);
+        when(embeddingClient.embed(any())).thenReturn(List.of(new float[] {1, 0, 0}));
+        doThrow(new IllegalStateException("database unavailable"))
+                .when(noteChunkStore).replace(any(), any(), any());
+
+        service().indexNote(USER_ID, NOTE_ID, VERSION);
+
+        assertStatuses("PROCESSING", "FAILED");
+    }
+
+    @Test
+    void emptyNoteBecomesIndexedWithNoChunksOrEmbeddingCall() {
+        Note empty = note();
+        empty.setContentMd("");
+        when(noteMapper.selectOne(any())).thenReturn(empty);
+        when(noteMapper.update(any(Note.class), any())).thenReturn(1);
+
+        service().indexNote(USER_ID, NOTE_ID, VERSION);
+
+        assertStatuses("PROCESSING", "INDEXED");
+        verifyNoInteractions(embeddingClient);
+        ArgumentCaptor<List<NoteChunk>> chunksCaptor = listCaptor();
+        verify(noteChunkStore).replace(eq(USER_ID), eq(NOTE_ID), chunksCaptor.capture());
+        assertThat(chunksCaptor.getValue()).isEmpty();
+    }
+
+    private void assertStatuses(String... statuses) {
         ArgumentCaptor<Note> statusCaptor = ArgumentCaptor.forClass(Note.class);
-        verify(noteMapper, org.mockito.Mockito.times(2))
-                .update(statusCaptor.capture(), any());
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        ArgumentCaptor<LambdaUpdateWrapper<Note>> wrapperCaptor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(noteMapper, times(statuses.length))
+                .update(statusCaptor.capture(), wrapperCaptor.capture());
         assertThat(statusCaptor.getAllValues()).extracting(Note::getIndexStatus)
-                .containsExactly("PROCESSING", "FAILED");
+                .containsExactly(statuses);
         assertThat(statusCaptor.getAllValues()).allSatisfy(update -> {
             assertThat(update.getTitle()).isNull();
             assertThat(update.getContentMd()).isNull();
         });
-        assertThat(note.getTitle()).isEqualTo("Note");
-        assertThat(note.getContentMd()).contains("alpha");
-        assertThat(note.getIndexStatus()).isEqualTo("PENDING");
-        verify(noteChunkMapper, never()).delete(any());
-        verify(noteChunkMapper, never()).insert(any(NoteChunk.class));
+        assertThat(wrapperCaptor.getAllValues()).allSatisfy(wrapper -> {
+            assertThat(wrapper.getSqlSegment()).contains("content_version", "is_deleted");
+            assertThat(wrapper.getSqlSet()).contains("updated_at = updated_at");
+            assertThat(wrapper.getParamNameValuePairs().values()).contains(VERSION);
+        });
     }
 
-    private NoteIndexService service(EmbeddingClient embeddingClient) {
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static ArgumentCaptor<List<NoteChunk>> listCaptor() {
+        return ArgumentCaptor.forClass((Class) List.class);
+    }
+
+    private NoteIndexService service() {
         EmbeddingProperties properties = new EmbeddingProperties();
         properties.setModel("test-model");
         properties.setDimension(3);
-        return new NoteIndexService(noteMapper, noteChunkMapper, new MarkdownChunker(),
+        return new NoteIndexService(noteMapper, noteChunkStore, new MarkdownChunker(),
                 embeddingClient, properties, objectMapper);
     }
 
@@ -114,6 +175,7 @@ class NoteIndexServiceTest {
         note.setUserId(USER_ID);
         note.setTitle("Note");
         note.setContentMd("# Topic\n\nalpha");
+        note.setContentVersion(VERSION);
         note.setIndexStatus("PENDING");
         note.setIsDeleted(false);
         return note;

@@ -88,7 +88,8 @@ public class NoteService {
         insertNoteTags(note.getNoteId(), tagIds);
         List<String> linkWarnings = noteLinkService.rebuild(
                 userId, note.getNoteId(), folderId, contentMd);
-        eventPublisher.publishEvent(new NoteIndexEvent(userId, note.getNoteId()));
+        eventPublisher.publishEvent(new NoteIndexEvent(
+                userId, note.getNoteId(), FIRST_VERSION));
 
         return new NoteSaveResponse(note.getNoteId(), FIRST_VERSION, INDEX_STATUS_PENDING,
                 linkWarnings == null ? List.of() : linkWarnings);
@@ -138,7 +139,7 @@ public class NoteService {
                 .eq(NoteTag::getNoteId, noteId));
         insertNoteTags(noteId, tagIds);
         List<String> linkWarnings = noteLinkService.rebuild(userId, noteId, folderId, contentMd);
-        eventPublisher.publishEvent(new NoteIndexEvent(userId, noteId));
+        eventPublisher.publishEvent(new NoteIndexEvent(userId, noteId, nextVersion));
 
         return new NoteSaveResponse(noteId, nextVersion, INDEX_STATUS_PENDING,
                 linkWarnings == null ? List.of() : linkWarnings);

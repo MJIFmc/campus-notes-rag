@@ -9,7 +9,6 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class NoteIndexService {
@@ -20,62 +19,51 @@ public class NoteIndexService {
     private static final String FAILED = "FAILED";
 
     private final NoteMapper noteMapper;
-    private final NoteChunkMapper noteChunkMapper;
+    private final NoteChunkStore noteChunkStore;
     private final MarkdownChunker markdownChunker;
     private final EmbeddingClient embeddingClient;
     private final EmbeddingProperties properties;
     private final ObjectMapper objectMapper;
 
-    public NoteIndexService(NoteMapper noteMapper, NoteChunkMapper noteChunkMapper,
+    public NoteIndexService(NoteMapper noteMapper, NoteChunkStore noteChunkStore,
                             MarkdownChunker markdownChunker, EmbeddingClient embeddingClient,
                             EmbeddingProperties properties, ObjectMapper objectMapper) {
         this.noteMapper = noteMapper;
-        this.noteChunkMapper = noteChunkMapper;
+        this.noteChunkStore = noteChunkStore;
         this.markdownChunker = markdownChunker;
         this.embeddingClient = embeddingClient;
         this.properties = properties;
         this.objectMapper = objectMapper;
     }
 
-    public void indexNote(Long userId, Long noteId) {
-        Note note = noteMapper.selectOne(Wrappers.<Note>lambdaQuery()
-                .eq(Note::getNoteId, noteId)
-                .eq(Note::getUserId, userId)
-                .eq(Note::getIsDeleted, false));
-        if (note == null || updateStatus(userId, noteId, PROCESSING) == 0) {
+    public void indexNote(Long userId, Long noteId, Integer expectedVersion) {
+        Note note = findCurrentNote(userId, noteId, expectedVersion);
+        if (note == null || updateStatus(userId, noteId, expectedVersion, PROCESSING) == 0) {
             return;
         }
 
         List<MarkdownChunker.Chunk> chunks = markdownChunker.chunk(note.getContentMd());
-        if (chunks.isEmpty()) {
-            noteChunkMapper.delete(Wrappers.<NoteChunk>lambdaQuery()
-                    .eq(NoteChunk::getNoteId, noteId)
-                    .eq(NoteChunk::getUserId, userId));
-            updateStatus(userId, noteId, INDEXED);
-            return;
-        }
-
-        List<float[]> embeddings;
         List<String> serializedEmbeddings = new ArrayList<>(chunks.size());
-        try {
-            embeddings = embeddingClient.embed(chunks.stream()
-                    .map(chunk -> chunk.heading() == null || chunk.heading().isBlank()
-                            ? chunk.content()
-                            : chunk.heading() + "\n" + chunk.content())
-                    .toList());
-            validateEmbeddings(embeddings, chunks.size());
-            for (float[] embedding : embeddings) {
-                serializedEmbeddings.add(objectMapper.writeValueAsString(embedding));
+        if (!chunks.isEmpty()) {
+            try {
+                List<float[]> embeddings = embeddingClient.embed(chunks.stream()
+                        .map(chunk -> chunk.heading() == null || chunk.heading().isBlank()
+                                ? chunk.content()
+                                : chunk.heading() + "\n" + chunk.content())
+                        .toList());
+                validateEmbeddings(embeddings, chunks.size());
+                for (float[] embedding : embeddings) {
+                    serializedEmbeddings.add(objectMapper.writeValueAsString(embedding));
+                }
+            } catch (Exception ex) {
+                updateStatus(userId, noteId, expectedVersion, FAILED);
+                log.error("Embedding/index preparation failed for note {} version {} (user {})",
+                        noteId, expectedVersion, userId, ex);
+                return;
             }
-        } catch (Exception ex) {
-            updateStatus(userId, noteId, FAILED);
-            log.error("Embedding/index preparation failed for note {} (user {})", noteId, userId, ex);
-            return;
         }
 
-        noteChunkMapper.delete(Wrappers.<NoteChunk>lambdaQuery()
-                .eq(NoteChunk::getNoteId, noteId)
-                .eq(NoteChunk::getUserId, userId));
+        List<NoteChunk> replacements = new ArrayList<>(chunks.size());
         for (int i = 0; i < chunks.size(); i++) {
             MarkdownChunker.Chunk source = chunks.get(i);
             NoteChunk chunk = new NoteChunk();
@@ -87,25 +75,44 @@ public class NoteIndexService {
             chunk.setEmbedding(serializedEmbeddings.get(i));
             chunk.setEmbeddingModel(properties.getModel());
             chunk.setEmbeddingDim(properties.getDimension());
-            noteChunkMapper.insert(chunk);
+            replacements.add(chunk);
         }
-        updateStatus(userId, noteId, INDEXED);
+
+        try {
+            if (findCurrentNote(userId, noteId, expectedVersion) == null) {
+                return;
+            }
+            noteChunkStore.replace(userId, noteId, replacements);
+        } catch (Exception ex) {
+            updateStatus(userId, noteId, expectedVersion, FAILED);
+            log.error("Chunk persistence failed for note {} version {} (user {})",
+                    noteId, expectedVersion, userId, ex);
+            return;
+        }
+        updateStatus(userId, noteId, expectedVersion, INDEXED);
     }
 
-    @Transactional
     public void deleteChunks(Long userId, Long noteId) {
-        noteChunkMapper.delete(Wrappers.<NoteChunk>lambdaQuery()
-                .eq(NoteChunk::getNoteId, noteId)
-                .eq(NoteChunk::getUserId, userId));
+        noteChunkStore.deleteByNote(userId, noteId);
     }
 
-    private int updateStatus(Long userId, Long noteId, String status) {
+    private Note findCurrentNote(Long userId, Long noteId, Integer expectedVersion) {
+        return noteMapper.selectOne(Wrappers.<Note>lambdaQuery()
+                .eq(Note::getNoteId, noteId)
+                .eq(Note::getUserId, userId)
+                .eq(Note::getIsDeleted, false)
+                .eq(Note::getContentVersion, expectedVersion));
+    }
+
+    private int updateStatus(Long userId, Long noteId, Integer expectedVersion, String status) {
         Note update = new Note();
         update.setIndexStatus(status);
         return noteMapper.update(update, Wrappers.<Note>lambdaUpdate()
                 .eq(Note::getNoteId, noteId)
                 .eq(Note::getUserId, userId)
-                .eq(Note::getIsDeleted, false));
+                .eq(Note::getIsDeleted, false)
+                .eq(Note::getContentVersion, expectedVersion)
+                .setSql("updated_at = updated_at"));
     }
 
     private void validateEmbeddings(List<float[]> embeddings, int expectedCount) {

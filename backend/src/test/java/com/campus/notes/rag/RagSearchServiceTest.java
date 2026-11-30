@@ -129,7 +129,11 @@ class RagSearchServiceTest {
         var response = service().reindex(USER_ID);
 
         assertThat(response.queued()).isEqualTo(2);
-        verify(eventPublisher, times(2)).publishEvent(any(NoteIndexEvent.class));
+        ArgumentCaptor<NoteIndexEvent> eventCaptor = ArgumentCaptor.forClass(NoteIndexEvent.class);
+        verify(eventPublisher, times(2)).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getAllValues()).containsExactly(
+                new NoteIndexEvent(USER_ID, 1L, 1),
+                new NoteIndexEvent(USER_ID, 2L, 2));
     }
 
     @Test
@@ -159,6 +163,7 @@ class RagSearchServiceTest {
         note.setUserId(USER_ID);
         note.setTitle(title);
         note.setContentMd("body");
+        note.setContentVersion(noteId.intValue());
         note.setIndexStatus(status);
         note.setIsDeleted(false);
         return note;

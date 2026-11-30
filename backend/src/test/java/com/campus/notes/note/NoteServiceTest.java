@@ -123,7 +123,7 @@ class NoteServiceTest {
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getNoteId).containsOnly(7L);
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getTagId)
                 .containsExactly(1L, 2L);
-        verify(eventPublisher).publishEvent(new NoteIndexEvent(USER_ID, 7L));
+        verify(eventPublisher).publishEvent(new NoteIndexEvent(USER_ID, 7L, 1));
     }
 
     @Test
@@ -263,7 +263,7 @@ class NoteServiceTest {
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getTagId)
                 .containsExactly(3L, 4L);
         assertThat(tagCaptor.getAllValues()).extracting(NoteTag::getNoteId).containsOnly(7L);
-        verify(eventPublisher).publishEvent(new NoteIndexEvent(USER_ID, 7L));
+        verify(eventPublisher).publishEvent(new NoteIndexEvent(USER_ID, 7L, 2));
     }
 
     @Test

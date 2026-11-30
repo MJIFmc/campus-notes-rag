@@ -17,6 +17,6 @@ public class NoteIndexListener {
     @Async("indexExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onNoteIndex(NoteIndexEvent event) {
-        noteIndexService.indexNote(event.userId(), event.noteId());
+        noteIndexService.indexNote(event.userId(), event.noteId(), event.contentVersion());
     }
 }

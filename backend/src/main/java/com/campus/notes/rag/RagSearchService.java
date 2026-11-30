@@ -159,9 +159,11 @@ public class RagSearchService {
         noteMapper.update(pending, Wrappers.<Note>lambdaUpdate()
                 .eq(Note::getUserId, userId)
                 .eq(Note::getIsDeleted, false)
-                .in(Note::getNoteId, noteIds));
-        for (Long noteId : noteIds) {
-            eventPublisher.publishEvent(new NoteIndexEvent(userId, noteId));
+                .in(Note::getNoteId, noteIds)
+                .setSql("updated_at = updated_at"));
+        for (Note note : notes) {
+            eventPublisher.publishEvent(new NoteIndexEvent(
+                    userId, note.getNoteId(), note.getContentVersion()));
         }
         return new RagReindexResponse(noteIds.size());
     }
