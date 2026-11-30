@@ -11,6 +11,7 @@
 - `[[笔记标题]]` 双链、断链提示、出链/反链
 - 知识图谱（ECharts 力导向图，节点点击跳转笔记）
 - RAG 语义检索（Ollama embedding + Java 余弦相似度）与索引设置页
+- AI 问答（RAG Top-K + DeepSeek/GLM Prompt，带来源引用）
 
 ## 技术栈
 
@@ -31,6 +32,23 @@ cd frontend && npm install && npm run dev
 ```
 
 默认数据库连接见 `backend/src/main/resources/application.yml`，可通过 `MYSQL_PASSWORD` 覆盖。
+
+## AI 问答配置
+
+复制 `.env.example` 为 `.env`，填入一种模型的 Key（不要把 Key 提交）：
+
+```bash
+# DeepSeek（默认）
+DEEPSEEK_API_KEY=your-key
+
+# 或 GLM
+AI_PROVIDER=glm
+AI_BASE_URL=https://open.bigmodel.cn/api/paas/v4
+AI_MODEL=glm-4.5
+GLM_API_KEY=your-key
+```
+
+后端会自动读取项目根目录的 `.env`。未配置 Key 时，笔记、图谱和 RAG 索引仍可用，AI 问答会提示未配置。
 
 ## 测试
 

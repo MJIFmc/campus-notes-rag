@@ -2,6 +2,10 @@ server:
   port: 8080
 
 spring:
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
   datasource:
     url: jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     username: campus
@@ -20,6 +24,13 @@ embedding:
   base-url: "http://localhost:11434"
   model: "qwen3-embedding:4b"
   dimension: 2560
+
+ai:
+  provider: ${AI_PROVIDER:deepseek}
+  base-url: ${AI_BASE_URL:https://api.deepseek.com}
+  model: ${AI_MODEL:deepseek-chat}
+  api-key: ${DEEPSEEK_API_KEY:${GLM_API_KEY:${AI_API_KEY:}}}
+  timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
 
 jwt:
   secret: ${JWT_SECRET:dev-only-secret-change-me-32-bytes-min}

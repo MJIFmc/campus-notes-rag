@@ -230,6 +230,10 @@ function handleOpenSearch() {
   router.push({ name: 'search' })
 }
 
+function handleOpenChat() {
+  router.push({ name: 'chat' })
+}
+
 function handleOpenSettings() {
   router.push({ name: 'settings' })
 }
@@ -281,6 +285,7 @@ onMounted(async () => {
       @create-tag="handleCreateTag"
       @open-graph="handleOpenGraph"
       @open-about="handleOpenAbout"
+      @open-chat="handleOpenChat"
       @open-search="handleOpenSearch"
       @open-settings="handleOpenSettings"
       @logout="handleLogout"

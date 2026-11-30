@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Document, Folder, InfoFilled, Plus, Search, Setting, Share } from '@element-plus/icons-vue'
+import {
+  ChatDotRound,
+  Document,
+  Folder,
+  InfoFilled,
+  Plus,
+  Search,
+  Setting,
+  Share,
+} from '@element-plus/icons-vue'
 import type { Folder as FolderRecord, NoteSummary, Tag } from '@/api/notes'
 import { buildNoteTree, type NoteTreeNode } from '@/utils/noteTree'
 
@@ -29,6 +38,7 @@ const emit = defineEmits<{
   'create-tag': []
   'open-graph': []
   'open-about': []
+  'open-chat': []
   'open-search': []
   'open-settings': []
   logout: []
@@ -129,6 +139,15 @@ function handleClearFilters() {
         </el-button>
       </div>
       <div class="tool-link-row">
+        <el-button
+          class="tool-link"
+          link
+          type="primary"
+          :icon="ChatDotRound"
+          @click="emit('open-chat')"
+        >
+          AI 问答
+        </el-button>
         <el-button
           class="tool-link"
           link
@@ -307,6 +326,7 @@ function handleClearFilters() {
 
 .tool-link-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   margin-top: 6px;
