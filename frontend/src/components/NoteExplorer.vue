@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Document, Folder, InfoFilled, Plus, Search, Share } from '@element-plus/icons-vue'
+import { Document, Folder, InfoFilled, Plus, Search, Setting, Share } from '@element-plus/icons-vue'
 import type { Folder as FolderRecord, NoteSummary, Tag } from '@/api/notes'
 import { buildNoteTree, type NoteTreeNode } from '@/utils/noteTree'
 
@@ -29,6 +29,8 @@ const emit = defineEmits<{
   'create-tag': []
   'open-graph': []
   'open-about': []
+  'open-search': []
+  'open-settings': []
   logout: []
 }>()
 
@@ -124,6 +126,26 @@ function handleClearFilters() {
         <el-tag class="role-tag" size="small" type="info">{{ role }}</el-tag>
         <el-button class="logout-button" link type="danger" @click="emit('logout')">
           退出登录
+        </el-button>
+      </div>
+      <div class="tool-link-row">
+        <el-button
+          class="tool-link"
+          link
+          type="primary"
+          :icon="Search"
+          @click="emit('open-search')"
+        >
+          语义搜索
+        </el-button>
+        <el-button
+          class="tool-link"
+          link
+          type="primary"
+          :icon="Setting"
+          @click="emit('open-settings')"
+        >
+          设置
         </el-button>
       </div>
     </header>
@@ -281,6 +303,21 @@ function handleClearFilters() {
 
 .logout-button {
   margin-left: auto;
+}
+
+.tool-link-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.tool-link {
+  font-size: 13px;
+}
+
+.tool-link + .tool-link {
+  margin-left: 0;
 }
 
 .search-section {

@@ -108,9 +108,7 @@ async function handleOpenWiki(title: string) {
   if (!normalized) return
   await runNotesAction(async () => {
     const hasActiveFilters = !!notes.keyword || !!notes.tagId
-    let matches = hasActiveFilters
-      ? []
-      : notes.notes.filter((note) => note.title === normalized)
+    let matches = hasActiveFilters ? [] : notes.notes.filter((note) => note.title === normalized)
     if (matches.length === 0) {
       matches = await notes.findNotesByTitle(normalized)
     }
@@ -228,6 +226,14 @@ function handleOpenAbout() {
   router.push({ name: 'about' })
 }
 
+function handleOpenSearch() {
+  router.push({ name: 'search' })
+}
+
+function handleOpenSettings() {
+  router.push({ name: 'settings' })
+}
+
 onMounted(async () => {
   await runNotesAction(async () => {
     await notes.loadWorkspace()
@@ -275,6 +281,8 @@ onMounted(async () => {
       @create-tag="handleCreateTag"
       @open-graph="handleOpenGraph"
       @open-about="handleOpenAbout"
+      @open-search="handleOpenSearch"
+      @open-settings="handleOpenSettings"
       @logout="handleLogout"
     />
 

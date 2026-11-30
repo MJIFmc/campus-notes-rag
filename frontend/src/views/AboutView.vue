@@ -67,7 +67,7 @@ const backendDependencies: Dependency[] = [
         </template>
         <p>
           基于 RAG 与双链笔记的校园个人知识管理系统。当前已实现用户认证、Markdown 笔记、
-          文件夹与标签、Obsidian 式文件树、双向链接、知识图谱等模块。
+          文件夹与标签、Obsidian 式文件树、双向链接、知识图谱、RAG 语义检索等模块。
         </p>
         <p class="muted">
           技术栈：Vue 3 + Element Plus + md-editor-v3 + ECharts / Spring Boot 3 +
