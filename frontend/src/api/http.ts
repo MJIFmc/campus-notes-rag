@@ -22,8 +22,27 @@ export function isAuthEndpoint(url?: string): boolean {
 
 const client = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
-  headers: { 'Content-Type': 'application/json' },
 })
+
+const GENERIC_ERROR_MESSAGE = '服务暂时不可用'
+
+// Error responses normally carry a JSON envelope, but blob downloads surface
+// their error body as a Blob, so read it back before falling back.
+async function resolveErrorMessage(data: ApiEnvelope<unknown> | Blob | undefined): Promise<string> {
+  if (data instanceof Blob) {
+    try {
+      const parsed: unknown = JSON.parse(await data.text())
+      if (parsed && typeof parsed === 'object' && 'message' in parsed) {
+        const { message } = parsed as { message?: unknown }
+        if (typeof message === 'string' && message) return message
+      }
+    } catch {
+      // Not a JSON error envelope.
+    }
+    return GENERIC_ERROR_MESSAGE
+  }
+  return data?.message ?? GENERIC_ERROR_MESSAGE
+}
 
 client.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY)
@@ -33,7 +52,7 @@ client.interceptors.request.use((config) => {
 
 client.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<ApiEnvelope<unknown>>) => {
+  async (error: AxiosError<ApiEnvelope<unknown> | Blob>) => {
     const status = error.response?.status
     const url = error.config?.url
     if (status === 401 && !isAuthEndpoint(url) && unauthorizedHandler && !handlingUnauthorized) {
@@ -46,7 +65,7 @@ client.interceptors.response.use(
         }, 0)
       }
     }
-    const message = error.response?.data?.message ?? '服务暂时不可用'
+    const message = await resolveErrorMessage(error.response?.data)
     return Promise.reject(new Error(message))
   },
 )
@@ -67,4 +86,61 @@ export const api = {
     apiRequest<T>({ ...config, method: 'PUT', url, data }),
   del: <T>(url: string, config?: AxiosRequestConfig) =>
     apiRequest<T>({ ...config, method: 'DELETE', url }),
+}
+
+export interface DownloadedBlob {
+  blob: Blob
+  filename: string | null
+  contentType: string | null
+}
+
+/** Authenticated multipart upload through the shared client (keeps JWT and 401 handling). */
+export function apiUpload<T>(
+  url: string,
+  formData: FormData,
+  onUploadProgress?: AxiosRequestConfig['onUploadProgress'],
+): Promise<T> {
+  return apiRequest<T>({ method: 'POST', url, data: formData, onUploadProgress })
+}
+
+/**
+ * Authenticated binary download. Never build a public URL for protected files:
+ * the shared client adds the bearer token and intercepts 401 like JSON calls.
+ */
+export async function apiDownload(url: string): Promise<DownloadedBlob> {
+  const response = await client.get<Blob>(url, { responseType: 'blob' })
+  const disposition = response.headers['content-disposition']
+  const contentType = response.headers['content-type']
+  return {
+    blob: response.data,
+    filename: filenameFromContentDisposition(typeof disposition === 'string' ? disposition : null),
+    contentType: typeof contentType === 'string' ? contentType : null,
+  }
+}
+
+/** Prefer RFC 5987 `filename*`, then fall back to the plain `filename` parameter. */
+export function filenameFromContentDisposition(header: string | null | undefined): string | null {
+  if (!header) return null
+
+  const extendedMatch = /filename\*\s*=\s*([^;]+)/i.exec(header)
+  const extendedValue = extendedMatch?.[1]?.trim().replace(/^"|"$/g, '')
+  if (extendedValue) {
+    const parts = extendedValue.split("'")
+    const encoded = parts.length >= 3 ? parts.slice(2).join("'") : extendedValue
+    if (encoded) {
+      try {
+        return decodeURIComponent(encoded)
+      } catch {
+        // Malformed percent-encoding; fall through to the plain filename.
+      }
+    }
+  }
+
+  const quotedMatch = /filename\s*=\s*"([^"]*)"/i.exec(header)
+  const quotedValue = quotedMatch?.[1]?.trim()
+  if (quotedValue) return quotedValue
+
+  const plainMatch = /filename\s*=\s*([^;]+)/i.exec(header)
+  const plainValue = plainMatch?.[1]?.trim()
+  return plainValue || null
 }

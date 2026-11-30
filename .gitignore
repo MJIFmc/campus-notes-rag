@@ -12,6 +12,7 @@ frontend/dist/
 !.env.example
 
 # Uploads / runtime files
+uploads/
 backend/uploads/
 backend/storage/
 

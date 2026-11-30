@@ -234,6 +234,10 @@ function handleOpenChat() {
   router.push({ name: 'chat' })
 }
 
+function handleOpenFiles() {
+  router.push({ name: 'files' })
+}
+
 function handleOpenSettings() {
   router.push({ name: 'settings' })
 }
@@ -287,6 +291,7 @@ onMounted(async () => {
       @open-about="handleOpenAbout"
       @open-chat="handleOpenChat"
       @open-search="handleOpenSearch"
+      @open-files="handleOpenFiles"
       @open-settings="handleOpenSettings"
       @logout="handleLogout"
     />
