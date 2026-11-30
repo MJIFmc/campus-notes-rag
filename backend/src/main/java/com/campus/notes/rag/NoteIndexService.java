@@ -92,6 +92,24 @@ public class NoteIndexService {
         updateStatus(userId, noteId, expectedVersion, INDEXED);
     }
 
+    public void reindexAll(Long userId) {
+        List<Note> notes = noteMapper.selectList(Wrappers.<Note>lambdaQuery()
+                .eq(Note::getUserId, userId)
+                .eq(Note::getIsDeleted, false)
+                .orderByAsc(Note::getNoteId));
+        if (notes == null) {
+            return;
+        }
+        for (Note note : notes) {
+            try {
+                indexNote(userId, note.getNoteId(), note.getContentVersion());
+            } catch (RuntimeException ex) {
+                log.error("Reindex failed for note {} (user {})",
+                        note.getNoteId(), userId, ex);
+            }
+        }
+    }
+
     public void deleteChunks(Long userId, Long noteId) {
         noteChunkStore.deleteByNote(userId, noteId);
     }

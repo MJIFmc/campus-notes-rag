@@ -13,6 +13,7 @@ public enum ErrorCode {
     NAME_CONFLICT(HttpStatus.CONFLICT, "名称已存在"),
     VERSION_CONFLICT(HttpStatus.CONFLICT, "版本冲突"),
     CONFLICT(HttpStatus.CONFLICT, "冲突"),
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "请求过于频繁，请稍后重试"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "服务器内部错误");
 
     private final HttpStatus status;
@@ -39,6 +40,7 @@ public enum ErrorCode {
             case 404 -> RESOURCE_NOT_FOUND;
             case 405 -> METHOD_NOT_ALLOWED;
             case 409 -> CONFLICT;
+            case 429 -> TOO_MANY_REQUESTS;
             default -> status >= 400 && status < 500 ? PARAM_INVALID : INTERNAL_ERROR;
         };
     }

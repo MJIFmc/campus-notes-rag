@@ -18,30 +18,33 @@ class AiPropertiesTest {
     }
 
     @Test
-    void blankDeepSeekKeyDoesNotShadowGlmFallback() {
+    void selectedProviderKeyIsUsed() {
         AiProperties properties = new AiProperties();
-        properties.setProvider("deepseek");
-        properties.setApiKey(" ");
-        properties.setDeepseekApiKey("");
-        properties.setGlmApiKey("  glm-test-key  ");
-
-        assertThat(properties.effectiveApiKey()).isEqualTo("glm-test-key");
-    }
-
-    @Test
-    void selectedProviderKeyWinsAndRealDeepSeekPathStillWorks() {
-        AiProperties properties = new AiProperties();
-        properties.setProvider(" GLM ");
         properties.setApiKey(null);
         properties.setDeepseekApiKey("deepseek-test-key");
         properties.setGlmApiKey("glm-test-key");
+
+        properties.setProvider(" GLM ");
         assertThat(properties.effectiveApiKey()).isEqualTo("glm-test-key");
 
         properties.setProvider("deepseek");
         assertThat(properties.effectiveApiKey()).isEqualTo("deepseek-test-key");
+    }
 
-        properties.setDeepseekApiKey(" ");
-        assertThat(properties.effectiveApiKey()).isEqualTo("glm-test-key");
+    @Test
+    void neverFallsBackToTheOtherProvidersKey() {
+        AiProperties properties = new AiProperties();
+        properties.setApiKey(" ");
+        properties.setGlmApiKey("glm-test-key");
+        properties.setDeepseekApiKey("");
+
+        properties.setProvider("deepseek");
+        assertThat(properties.effectiveApiKey()).isEmpty();
+
+        properties.setProvider("glm");
+        properties.setDeepseekApiKey("deepseek-test-key");
+        properties.setGlmApiKey(null);
+        assertThat(properties.effectiveApiKey()).isEmpty();
     }
 
     @Test
@@ -52,5 +55,6 @@ class AiPropertiesTest {
         properties.setGlmApiKey(" ");
 
         assertThat(properties.effectiveApiKey()).isEmpty();
+        assertThat(properties.getMaxTokens()).isEqualTo(1024);
     }
 }

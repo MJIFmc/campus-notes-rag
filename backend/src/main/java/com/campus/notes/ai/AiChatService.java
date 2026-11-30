@@ -19,6 +19,10 @@ public class AiChatService {
     private static final int MAX_TOP_K = 10;
     private static final int MAX_QUESTION_LENGTH = 1000;
     private static final int MAX_SOURCE_CONTENT_LENGTH = 1200;
+    private static final int MAX_TITLE_LENGTH = 200;
+    private static final int MAX_HEADING_LENGTH = 200;
+    private static final int MAX_ANSWER_LENGTH = 8000;
+    private static final int MAX_PROMPT_LENGTH = 12000;
     private static final String NO_SOURCE_ANSWER = "笔记中没有找到相关内容";
     private static final String SYSTEM_PROMPT = """
             你是一个基于用户笔记回答问题的助手。只能依据用户消息中提供的笔记内容回答，不得使用外部知识或编造信息。
@@ -59,7 +63,10 @@ public class AiChatService {
 
         List<AiSourceResponse> sources = results.stream()
                 .map(result -> new AiSourceResponse(
-                        result.noteId(), result.title(), result.heading(), result.score()))
+                        result.noteId(),
+                        truncate(result.title(), MAX_TITLE_LENGTH),
+                        truncate(result.heading(), MAX_HEADING_LENGTH),
+                        result.score()))
                 .toList();
         String answer;
         try {
@@ -74,7 +81,7 @@ public class AiChatService {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR,
                     "AI 服务返回了空回答，请稍后重试");
         }
-        return new AiChatResponse(answer.trim(), sources);
+        return new AiChatResponse(truncateAnswer(answer.trim()), sources);
     }
 
     public AiSettingsResponse settings() {
@@ -87,23 +94,40 @@ public class AiChatService {
     }
 
     private static String buildUserPrompt(List<RagSearchResultResponse> results, String question) {
-        StringBuilder prompt = new StringBuilder("请依据以下编号来源回答问题，并在回答中引用来源编号。\n\n");
-        for (int index = 0; index < results.size(); index++) {
+        String header = "请依据以下编号来源回答问题，并在回答中引用来源编号。\n\n";
+        String questionSection = "\n\n问题：" + question;
+        int sourceBudget = Math.max(0,
+                MAX_PROMPT_LENGTH - header.length() - questionSection.length());
+        StringBuilder sources = new StringBuilder();
+        for (int index = 0; index < results.size() && sources.length() < sourceBudget; index++) {
             RagSearchResultResponse result = results.get(index);
-            prompt.append('[').append(index + 1).append("]\n")
-                    .append("标题：").append(nullToEmpty(result.title())).append('\n')
-                    .append("章节：").append(nullToEmpty(result.heading())).append('\n')
-                    .append("内容：").append(truncate(result.content())).append("\n\n");
+            String block = "[" + (index + 1) + "]\n"
+                    + "标题：" + truncate(result.title(), MAX_TITLE_LENGTH) + "\n"
+                    + "章节：" + truncate(result.heading(), MAX_HEADING_LENGTH) + "\n"
+                    + "内容：" + truncate(result.content(), MAX_SOURCE_CONTENT_LENGTH) + "\n\n";
+            int remaining = sourceBudget - sources.length();
+            if (block.length() > remaining) {
+                sources.append(block, 0, remaining);
+                break;
+            }
+            sources.append(block);
         }
-        return prompt.append("问题：").append(question).toString();
+        return header + sources + questionSection;
     }
 
-    private static String truncate(String content) {
+    private static String truncate(String content, int maxLength) {
         String value = nullToEmpty(content);
-        if (value.length() <= MAX_SOURCE_CONTENT_LENGTH) {
+        if (value.length() <= maxLength) {
             return value;
         }
-        return value.substring(0, MAX_SOURCE_CONTENT_LENGTH) + "…";
+        return value.substring(0, maxLength) + "…";
+    }
+
+    private static String truncateAnswer(String answer) {
+        if (answer.length() <= MAX_ANSWER_LENGTH) {
+            return answer;
+        }
+        return answer.substring(0, MAX_ANSWER_LENGTH);
     }
 
     private static String nullToEmpty(String value) {

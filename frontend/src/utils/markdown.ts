@@ -7,3 +7,16 @@ import DOMPurify from 'dompurify'
 export function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html)
 }
+
+/**
+ * Stricter policy for AI-generated answers: normal Markdown output (headings,
+ * emphasis, lists, links, code) is kept, but embedded styles, frames and
+ * images are dropped so model output cannot restyle or exfiltrate through the
+ * page.
+ */
+export function sanitizeAiHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['style', 'iframe', 'img'],
+    FORBID_ATTR: ['style'],
+  })
+}

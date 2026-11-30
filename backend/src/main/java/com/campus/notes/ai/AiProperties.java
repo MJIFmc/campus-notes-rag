@@ -12,6 +12,7 @@ public class AiProperties {
     private String deepseekApiKey = "";
     private String glmApiKey = "";
     private int timeoutSeconds = 120;
+    private int maxTokens = 1024;
 
     public String getProvider() {
         return provider;
@@ -68,11 +69,7 @@ public class AiProperties {
         }
         boolean useGlm = provider != null && "glm".equalsIgnoreCase(provider.trim());
         String providerKey = nonBlankKey(useGlm ? glmApiKey : deepseekApiKey);
-        if (providerKey != null) {
-            return providerKey;
-        }
-        String otherProviderKey = nonBlankKey(useGlm ? deepseekApiKey : glmApiKey);
-        return otherProviderKey == null ? "" : otherProviderKey;
+        return providerKey == null ? "" : providerKey;
     }
 
     private static String nonBlankKey(String key) {
@@ -85,5 +82,13 @@ public class AiProperties {
 
     public void setTimeoutSeconds(int timeoutSeconds) {
         this.timeoutSeconds = timeoutSeconds;
+    }
+
+    public int getMaxTokens() {
+        return maxTokens;
+    }
+
+    public void setMaxTokens(int maxTokens) {
+        this.maxTokens = maxTokens;
     }
 }

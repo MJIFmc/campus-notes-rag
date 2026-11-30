@@ -54,6 +54,20 @@ class AuthSecurityIntegrationTest {
     }
 
     @Test
+    void unmappedNonApiPathIsDeniedWithoutAuthentication() throws Exception {
+        mockMvc.perform(get("/unlisted-public-path"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void errorEndpointStaysReachableWithoutAuthentication() throws Exception {
+        mockMvc.perform(get("/error"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+    }
+
+    @Test
     void corsPreflightForLoginIsAllowed() throws Exception {
         mockMvc.perform(options("/api/auth/login")
                         .header("Origin", "http://localhost:5173")

@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Assumptions;
@@ -105,6 +106,38 @@ class FileStorageServiceTest {
 
         verifyNoInteractions(fileAssetMapper);
         assertThat(tempDir.resolve("9")).doesNotExist();
+    }
+
+    @Test
+    void uploadRejectsWhenUserFileCountReached() {
+        properties.setMaxFileCount(1);
+        when(fileAssetMapper.selectList(any())).thenReturn(List.of(asset("existing.txt")));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "new.txt", "text/plain", new byte[] {1});
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("文件数量");
+                });
+
+        verify(fileAssetMapper, never()).insert(any(FileAsset.class));
+    }
+
+    @Test
+    void uploadRejectsWhenUserTotalBytesWouldExceedQuota() {
+        properties.setMaxTotalBytes(10);
+        when(fileAssetMapper.selectList(any())).thenReturn(List.of(asset("existing.txt")));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "new.txt", "text/plain", new byte[5]);
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("存储空间");
+                });
+
+        verify(fileAssetMapper, never()).insert(any(FileAsset.class));
     }
 
     @Test
@@ -241,7 +274,7 @@ class FileStorageServiceTest {
         try (var paths = Files.list(tempDir.resolve("9"))) {
             assertThat(paths.toList()).isEmpty();
         }
-        verifyNoInteractions(fileAssetMapper);
+        verify(fileAssetMapper, never()).insert(any(FileAsset.class));
     }
 
     @Test

@@ -72,6 +72,32 @@ class AiChatServiceTest {
     }
 
     @Test
+    void capsAnswerSourceFieldsAndTotalPromptLength() {
+        FakeChatClient chatClient = new FakeChatClient();
+        chatClient.answer = "y".repeat(9000);
+        AiChatService service = service(chatClient, "test-only-key");
+        String longTitle = "t".repeat(300);
+        String longHeading = "h".repeat(300);
+        String longContent = "c".repeat(1300);
+        List<RagSearchResultResponse> results = java.util.stream.LongStream.rangeClosed(1, 10)
+                .mapToObj(id -> new RagSearchResultResponse(
+                        id, longTitle, longHeading, longContent, 0.9))
+                .toList();
+        when(ragSearchService.search(USER_ID, "问题", 10))
+                .thenReturn(new RagSearchResponse(results));
+
+        AiChatResponse response = service.ask(USER_ID, "问题", 10);
+
+        assertThat(response.answer()).hasSize(8000);
+        assertThat(response.sources()).hasSize(10).allSatisfy(source -> {
+            assertThat(source.title()).hasSize(201).endsWith("…");
+            assertThat(source.heading()).hasSize(201).endsWith("…");
+        });
+        assertThat(chatClient.userPrompt.length()).isLessThanOrEqualTo(12000);
+        assertThat(chatClient.userPrompt).contains("问题：问题");
+    }
+
+    @Test
     void modelFailuresAndBlankAnswersBecomeReadableErrors() {
         FakeChatClient chatClient = new FakeChatClient();
         chatClient.answer = " ";

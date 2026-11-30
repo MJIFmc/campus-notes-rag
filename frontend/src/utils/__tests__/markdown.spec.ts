@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sanitizeHtml } from '@/utils/markdown'
+import { sanitizeAiHtml, sanitizeHtml } from '@/utils/markdown'
 
 describe('sanitizeHtml', () => {
   it('strips scripts and event handlers while keeping safe markup', () => {
@@ -36,5 +36,34 @@ describe('sanitizeHtml', () => {
     expect(result).toContain('<details>')
     expect(result).toContain('<summary>更多</summary>')
     expect(result).not.toContain('<script')
+  })
+})
+
+describe('sanitizeAiHtml', () => {
+  it('strips style, iframe and img while keeping normal markdown markup', () => {
+    const result = sanitizeAiHtml(
+      '<style>body{display:none}</style>' +
+        '<iframe src="https://example.com"></iframe>' +
+        '<img src="https://example.com/tracker.png">' +
+        '<p style="color:red">正文</p>' +
+        '<strong>重点</strong>' +
+        '<a href="https://example.com">链接</a>',
+    )
+
+    expect(result).not.toContain('<style')
+    expect(result).not.toContain('display:none')
+    expect(result).not.toContain('<iframe')
+    expect(result).not.toContain('<img')
+    expect(result).not.toContain('style=')
+    expect(result).toContain('<strong>重点</strong>')
+    expect(result).toContain('<a href="https://example.com">链接</a>')
+  })
+
+  it('still keeps the default script and event-handler protections', () => {
+    const result = sanitizeAiHtml('<script>alert(1)</script><p onclick="x">ok</p>')
+
+    expect(result).not.toContain('<script')
+    expect(result).not.toContain('onclick')
+    expect(result).toContain('<p>ok</p>')
   })
 })

@@ -161,10 +161,7 @@ public class RagSearchService {
                 .eq(Note::getIsDeleted, false)
                 .in(Note::getNoteId, noteIds)
                 .setSql("updated_at = updated_at"));
-        for (Note note : notes) {
-            eventPublisher.publishEvent(new NoteIndexEvent(
-                    userId, note.getNoteId(), note.getContentVersion()));
-        }
+        eventPublisher.publishEvent(new NoteReindexAllEvent(userId));
         return new RagReindexResponse(noteIds.size());
     }
 

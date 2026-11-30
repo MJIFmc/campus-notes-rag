@@ -123,6 +123,18 @@ class NoteLinkServiceTest {
     }
 
     @Test
+    void selfLinkIsSkippedWithoutWarning() {
+        when(folderMapper.selectList(any())).thenReturn(List.of());
+        when(noteMapper.selectList(any()))
+                .thenReturn(List.of(note(10L, "自己", null)));
+
+        List<String> warnings = service.rebuild(USER_ID, 10L, null, "[[自己]]");
+
+        assertThat(warnings).isEmpty();
+        verify(noteLinkMapper, never()).insert(any(NoteLink.class));
+    }
+
+    @Test
     void getLinksReturnsOutgoingAndBacklinks() {
         NoteLink outgoing = link(10L, 20L);
         NoteLink incoming = link(21L, 10L);

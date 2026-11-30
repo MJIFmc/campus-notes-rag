@@ -7,6 +7,7 @@ import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
+import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
 
 interface NoteSavePayload {
   title: string
@@ -103,28 +104,35 @@ async function handleSelectNote(noteId: string) {
   await runNotesAction(() => notes.openNote(noteId))
 }
 
-async function handleOpenWiki(title: string) {
-  const normalized = title.trim()
+async function handleOpenWiki(target: string) {
+  const normalized = target.trim()
   if (!normalized) return
   await runNotesAction(async () => {
+    const { title } = parseWikiTarget(normalized)
     const hasActiveFilters = !!notes.keyword || !!notes.tagId
-    let matches = hasActiveFilters ? [] : notes.notes.filter((note) => note.title === normalized)
-    if (matches.length === 0) {
-      matches = await notes.findNotesByTitle(normalized)
+    // The explorer list is not filtered by folder, so it is a complete source
+    // whenever no keyword/tag filter is active. Otherwise query the API for
+    // every note sharing the parsed title before resolving.
+    let candidates =
+      hasActiveFilters || !title ? [] : notes.notes.filter((note) => note.title === title)
+    if (title && candidates.length === 0) {
+      candidates = await notes.findNotesByTitle(title)
     }
-    if (matches.length === 0) {
+    const resolution = resolveWikiTarget(
+      normalized,
+      candidates,
+      notes.folders,
+      notes.selectedNote?.folderId ?? null,
+    )
+    if (resolution.status === 'missing') {
       ElMessage.warning(`未找到笔记：${normalized}`)
       return
     }
-    const currentFolder = notes.selectedNote?.folderId ?? null
-    const sameFolder = matches.filter((note) => note.folderId === currentFolder)
-    const target =
-      matches.length === 1 ? matches[0] : sameFolder.length === 1 ? sameFolder[0] : undefined
-    if (!target) {
-      ElMessage.warning(`标题「${normalized}」对应多篇笔记，请从左侧选择`)
+    if (resolution.status === 'ambiguous') {
+      ElMessage.warning(`标题「${resolution.title}」对应多篇笔记，请从左侧选择`)
       return
     }
-    await handleSelectNote(target.noteId)
+    await handleSelectNote(resolution.note.noteId)
   })
 }
 

@@ -71,6 +71,7 @@ public class FileStorageService {
         Path uploadRoot = storageRoot();
         Path userDirectory = userDirectory(uploadRoot, userId);
         Path target = storedPath(userDirectory, storedName);
+        enforceUserQuota(userId, file.getSize());
         try (InputStream input = file.getInputStream()) {
             // Without REPLACE_EXISTING this is a create-new copy and will not follow an
             // existing target, including a symbolic link.
@@ -138,6 +139,28 @@ public class FileStorageService {
                 .eq(FileAsset::getFileId, fileId)
                 .eq(FileAsset::getUserId, userId));
         return new FileDeleteResponse(true);
+    }
+
+    private void enforceUserQuota(Long userId, long newSizeBytes) {
+        List<FileAsset> assets = fileAssetMapper.selectList(
+                Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, userId));
+        if (assets == null) {
+            assets = List.of();
+        }
+        if (assets.size() >= properties.getMaxFileCount()) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "文件数量已达上限（最多 " + properties.getMaxFileCount() + " 个）");
+        }
+        long totalBytes = 0;
+        for (FileAsset asset : assets) {
+            if (asset != null && asset.getSizeBytes() != null) {
+                totalBytes += asset.getSizeBytes();
+            }
+        }
+        if (newSizeBytes > properties.getMaxTotalBytes() - totalBytes) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "存储空间已达上限（最多 " + properties.getMaxTotalBytes() + " 字节）");
+        }
     }
 
     private FileAsset requireOwnedFile(Long userId, Long fileId) {
