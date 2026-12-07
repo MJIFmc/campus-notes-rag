@@ -2,9 +2,9 @@ package com.campus.notes.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -120,7 +120,7 @@ class RagSearchServiceTest {
     }
 
     @Test
-    void reindexQueuesEmptyNotesSoTheyCanBecomeIndexed() {
+    void reindexMarksAllNotesPendingAndPublishesOneJob() {
         Note empty = note(1L, "Empty");
         empty.setContentMd("");
         Note body = note(2L, "Body");
@@ -129,11 +129,11 @@ class RagSearchServiceTest {
         var response = service().reindex(USER_ID);
 
         assertThat(response.queued()).isEqualTo(2);
-        ArgumentCaptor<NoteIndexEvent> eventCaptor = ArgumentCaptor.forClass(NoteIndexEvent.class);
-        verify(eventPublisher, times(2)).publishEvent(eventCaptor.capture());
-        assertThat(eventCaptor.getAllValues()).containsExactly(
-                new NoteIndexEvent(USER_ID, 1L, 1),
-                new NoteIndexEvent(USER_ID, 2L, 2));
+        ArgumentCaptor<Note> noteCaptor = ArgumentCaptor.forClass(Note.class);
+        verify(noteMapper).update(noteCaptor.capture(), any());
+        assertThat(noteCaptor.getValue().getIndexStatus()).isEqualTo("PENDING");
+        verify(eventPublisher).publishEvent(new NoteReindexAllEvent(USER_ID));
+        verifyNoMoreInteractions(eventPublisher);
     }
 
     @Test

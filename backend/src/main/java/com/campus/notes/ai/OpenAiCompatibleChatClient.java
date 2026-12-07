@@ -2,6 +2,7 @@ package com.campus.notes.ai;
 
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.http.HttpHeaders;
@@ -44,7 +45,8 @@ public class OpenAiCompatibleChatClient implements AiChatClient {
                 properties.getModel(),
                 List.of(new ChatMessage("system", systemPrompt),
                         new ChatMessage("user", userPrompt)),
-                TEMPERATURE);
+                TEMPERATURE,
+                properties.getMaxTokens());
         ChatResponse response;
         try {
             response = restClient.post()
@@ -79,7 +81,8 @@ public class OpenAiCompatibleChatClient implements AiChatClient {
         return response.choices().get(0).message().content();
     }
 
-    private record ChatRequest(String model, List<ChatMessage> messages, double temperature) {
+    private record ChatRequest(String model, List<ChatMessage> messages, double temperature,
+                               @JsonProperty("max_tokens") int maxTokens) {
     }
 
     private record ChatMessage(String role, String content) {

@@ -53,6 +53,13 @@ GLM_API_KEY=your-key
 
 资料文件默认存储在 `backend/uploads/`（可用 `FILE_UPLOAD_DIR` 覆盖），该目录已被 gitignore。
 
+## 安全配置
+
+- **JWT_SECRET 必须配置**：后端不再提供默认密钥；请生成随机值写入本地 `.env`，例如 `openssl rand -base64 48`，不要提交 `.env`。更换密钥后已有登录 token 会失效，需要重新登录。
+- `.env` 由后端自动读取；`.env.example` 只包含空占位。
+- 文件上传限制：单文件 20MB，每用户最多 100 个文件 / 500MB；`uploads/` 不进入 git。
+- 集成测试使用独立的 `campus_notes_test` 数据库，不会清空开发库。
+
 ## 测试
 
 ```bash

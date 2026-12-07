@@ -45,4 +45,20 @@ class JwtServiceTest {
         assertThatThrownBy(() -> new JwtService("short", 86400))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void rejectsBlankSecret() {
+        assertThatThrownBy(() -> new JwtService("", 86400))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new JwtService("   ", 86400))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> new JwtService(null, 86400))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void rejectsPublishedPlaceholderSecret() {
+        assertThatThrownBy(() -> new JwtService(JwtService.PLACEHOLDER_SECRET, 86400))
+                .isInstanceOf(IllegalStateException.class);
+    }
 }

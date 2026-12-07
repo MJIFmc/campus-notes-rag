@@ -80,7 +80,7 @@ class GlobalExceptionHandlerTest {
                 new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "请求过于频繁"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
-        assertThat(response.getBody().code()).isEqualTo("PARAM_INVALID");
+        assertThat(response.getBody().code()).isEqualTo("TOO_MANY_REQUESTS");
         assertThat(response.getBody().message()).isEqualTo("请求过于频繁");
     }
 

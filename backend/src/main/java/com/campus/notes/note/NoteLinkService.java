@@ -59,7 +59,9 @@ public class NoteLinkService {
 
         for (String target : targets) {
             Resolution resolution = resolve(userId, sourceFolderId, target, folderById, folderPaths);
-            if (resolution.targetNoteId() != null && linkedTargets.add(resolution.targetNoteId())) {
+            if (resolution.targetNoteId() != null
+                    && !Objects.equals(sourceNoteId, resolution.targetNoteId())
+                    && linkedTargets.add(resolution.targetNoteId())) {
                 NoteLink link = new NoteLink();
                 link.setUserId(userId);
                 link.setSourceNoteId(sourceNoteId);

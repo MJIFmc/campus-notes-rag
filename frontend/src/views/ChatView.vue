@@ -16,7 +16,7 @@ import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { askAi } from '@/api/ai'
 import type { AiChatSource } from '@/api/ai'
-import { sanitizeHtml } from '@/utils/markdown'
+import { sanitizeAiHtml } from '@/utils/markdown'
 
 interface ChatMessage {
   id: number
@@ -226,7 +226,7 @@ function handleOpenSettings() {
                   class="answer-markdown"
                   :model-value="message.content"
                   language="zh-CN"
-                  :sanitize="sanitizeHtml"
+                  :sanitize="sanitizeAiHtml"
                   :no-echarts="true"
                 />
                 <div v-if="message.sources.length" class="source-row">

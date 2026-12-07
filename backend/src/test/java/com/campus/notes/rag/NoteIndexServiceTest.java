@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -134,6 +135,26 @@ class NoteIndexServiceTest {
         ArgumentCaptor<List<NoteChunk>> chunksCaptor = listCaptor();
         verify(noteChunkStore).replace(eq(USER_ID), eq(NOTE_ID), chunksCaptor.capture());
         assertThat(chunksCaptor.getValue()).isEmpty();
+    }
+
+    @Test
+    void reindexAllContinuesAfterOneNoteFails() {
+        Note first = note();
+        first.setNoteId(1L);
+        first.setContentVersion(1);
+        Note second = note();
+        second.setNoteId(2L);
+        second.setContentVersion(2);
+        when(noteMapper.selectList(any())).thenReturn(List.of(first, second));
+        NoteIndexService service = spy(service());
+        doThrow(new IllegalStateException("boom"))
+                .doNothing()
+                .when(service).indexNote(USER_ID, 1L, 1);
+
+        service.reindexAll(USER_ID);
+
+        verify(service).indexNote(USER_ID, 1L, 1);
+        verify(service).indexNote(USER_ID, 2L, 2);
     }
 
     private void assertStatuses(String... statuses) {

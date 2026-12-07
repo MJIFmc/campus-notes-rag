@@ -309,6 +309,39 @@ describe('NotesView explorer navigation', () => {
     expect(openNote).not.toHaveBeenCalled()
   })
 
+  it('opens the folder-qualified note named by a wiki link', async () => {
+    const store = useNotesStore()
+    const wrapper = mountView()
+    await flushPromises()
+    store.selectedNote = noteA
+    store.folders = [
+      { folderId: 'f1', parentId: null, name: '高数' },
+      { folderId: 'f2', parentId: null, name: '积分' },
+    ]
+    store.notes = [
+      {
+        noteId: 'n2',
+        title: '极限',
+        folderId: 'f1',
+        updatedAt: '2026-11-29T10:00:00',
+        version: 1,
+      },
+      {
+        noteId: 'n3',
+        title: '极限',
+        folderId: 'f2',
+        updatedAt: '2026-11-29T09:00:00',
+        version: 1,
+      },
+    ]
+    const openNote = vi.spyOn(store, 'openNote').mockResolvedValue(noteB)
+
+    emitOpenWiki(wrapper, '高数/极限')
+    await flushPromises()
+
+    expect(openNote).toHaveBeenCalledWith('n2')
+  })
+
   it('prompts for a folder name and creates it in the current folder', async () => {
     const store = useNotesStore()
     const createFolder = vi.spyOn(store, 'createFolder').mockResolvedValue({
