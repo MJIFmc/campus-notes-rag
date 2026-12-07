@@ -28,6 +28,7 @@ backend/storage/
 
 # Local docs / notes (not committed)
 /docs/
+/AGENTS.md
 
 #
 .claude
