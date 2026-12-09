@@ -34,6 +34,10 @@ cd frontend && npm install && npm run dev
 
 默认数据库连接见 `backend/src/main/resources/application.yml`，可通过 `MYSQL_PASSWORD` 覆盖。
 
+## 部署
+
+生产环境（Ubuntu + Docker Compose）的部署、升级与备份步骤见 [deploy/README.md](deploy/README.md)。
+
 ## AI 问答配置
 
 复制 `.env.example` 为 `.env`，填入一种模型的 Key（不要把 Key 提交）：
