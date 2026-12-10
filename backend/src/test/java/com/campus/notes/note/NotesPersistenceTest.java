@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 @SpringBootTest 启动完整容器并连接真实数据库，验证笔记相关表结构、MyBatis-Plus Mapper 与 NoteService 查询在持久层的真实行为。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 类上同时标注 @SpringBootTest 与 @Transactional，每个用例结束后事务回滚，避免测试数据污染数据库；通过 @Autowired 注入 User/Folder/Tag/Note/NoteTag 的 Mapper 及 NoteService。
+ * 2. 用例内先调用 createUser/createFolder/createTag/createNote 私有工厂造数据（用户名拼接 12 位 UUID 片段保证唯一），再断言 selectById 与关联表插入确实生效。
+ * 3. 验证分页：selectPage 按 updated_at DESC 返回且 total 为全量条数；同时验证 updated_at 相同时 NoteService.list 以 note_id DESC 兜底，保证排序稳定不抖动。
+ * 4. 验证软删除：is_deleted 为 true 的笔记被查询条件排除；验证唯一约束：同一用户重复插入同名文件夹会抛 DuplicateKeyException。
+ * 5. 验证 note_tag 关联可按 note_id 批量删除，并断言删除条数与删除后的剩余条数。
+ */
 package com.campus.notes.note;
 
 import static org.assertj.core.api.Assertions.assertThat;

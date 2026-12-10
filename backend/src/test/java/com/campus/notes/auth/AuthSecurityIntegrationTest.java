@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以真实 Spring 上下文做端到端安全集成测试，验证安全过滤链、异常处理器与 CORS 的整体行为。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 使用 @SpringBootTest + @AutoConfigureMockMvc 启动完整上下文，通过 @Transactional 让写库用例在测试后回滚。
+ * 2. 断言 /api/auth/me 与 /api/notes 在无令牌时返回 401 UNAUTHORIZED，并携带 requestId。
+ * 3. 断言注册接口对外开放并返回 201，用户名用 UUID 随机串生成，避免与库中已有数据冲突。
+ * 4. 断言未映射的非 API 路径无认证时同样被拒绝，而 /error 端点保持可访问并返回统一 INTERNAL_ERROR 结构。
+ * 5. 断言 /api/auth/login 的 CORS 预检请求放行 http://localhost:5173，Access-Control-Allow-Origin 回写正确。
+ */
 package com.campus.notes.auth;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;

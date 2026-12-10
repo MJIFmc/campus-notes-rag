@@ -1,3 +1,13 @@
+/**
+ * 文件作用：RAG 语义检索的 HTTP 入口，提供检索、配置信息查询与重建索引三个接口。
+ * 所属层次：接口层（Controller）
+ * 代码逻辑：
+ * 1. 类上 @RestController + @RequestMapping("/api/rag")，统一用 ApiResponse 包装返回体。
+ * 2. GET /search：从 @AuthenticationPrincipal 取当前用户，先经 RateLimitService.RAG_SEARCH 限流，超限抛 TOO_MANY_REQUESTS，再委托 RagSearchService.search(query, topK 默认 5)。
+ * 3. GET /settings：直接返回当前用户的索引统计与 embedding 配置信息。
+ * 4. POST /reindex：先按 RAG_REINDEX 动作限流（提示 5 分钟后重试），再触发该用户全量重建并返回受影响笔记数。
+ * 5. currentUserId() 对匿名请求统一抛 BusinessException(UNAUTHORIZED)，避免空指针并保证所有操作都绑定真实用户。
+ */
 package com.campus.notes.rag;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;

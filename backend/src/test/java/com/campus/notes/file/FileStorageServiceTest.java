@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以纯 Mockito + 临时目录的方式验证文件存储服务 FileStorageService 的上传、下载、删除及各类安全边界。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 使用 @ExtendWith(MockitoExtension.class) 与 @Mock FileAssetMapper 隔离数据库，并在 @BeforeEach 中把 FileStorageProperties 的 uploadDir 指向 @TempDir 临时目录后手工构造被测服务。
+ * 2. 上传用例用 ArgumentCaptor 捕获插入的 FileAsset，校验按 userId 分目录、文件名以 UUID 为前缀并保留小写扩展名，且磁盘文件真实写入。
+ * 3. 覆盖边界校验：非法扩展名、空文件、超过 maxSizeBytes、用户文件数达到 maxFileCount、累计字节超过 maxTotalBytes 均抛 PARAM_INVALID 且不插入元数据。
+ * 4. 覆盖安全处理：原始文件名只取 basename 防止路径穿越，下载/删除时校验目标路径仍在用户目录内，并借助 createSymlinkOrAbort 在支持软链接的平台上断言软链接越权被拒绝（不支持时用 Assumptions 跳过）。
+ * 5. 覆盖一致性降级：数据库 insert 抛 DuplicateKeyException 或流拷贝中途失败时，已落盘的物理文件被清理，不残留脏数据。
+ */
 package com.campus.notes.file;
 
 import static org.assertj.core.api.Assertions.assertThat;

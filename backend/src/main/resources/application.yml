@@ -1,3 +1,15 @@
+# 文件作用：Spring Boot 主配置文件，集中定义端口、数据源、上传限制、向量模型、AI 服务、JWT 与 CORS 等运行参数。
+# 所属层次：配置层（Spring Boot 主配置，被 @ConfigurationProperties 各属性类读取）
+# 代码逻辑：
+# 1. 启动时通过 spring.config.import 加载项目根目录或上级目录的 .env 文件；optional 前缀表示文件不存在也不报错，
+#    因此没有 .env 时全部回落为下面的默认值。
+# 2. server.port 固定 8080；multipart 限制单文件 20MB、单请求 25MB。
+# 3. datasource 指向本机 MySQL 的 campus_notes 库，账号 campus，密码可用环境变量 MYSQL_PASSWORD 覆盖。
+# 4. file 段配置上传目录、单文件大小上限、文件数量与总容量配额、允许的扩展名白名单。
+# 5. embedding 段指向本地 Ollama（127.0.0.1:11434）的 qwen3-embedding:4b，维度 2560 必须与模型实际输出一致，
+#    否则索引写入前的维度校验会失败。
+# 6. ai 段按 AI_PROVIDER 选择 DeepSeek 或 GLM，支持通用 AI_API_KEY 与各厂商独立 key，后者优先。
+# 7. jwt.secret 默认留空，需由 .env 提供；expires-in 为令牌有效期（秒）。cors 段为前端来源白名单。
 server:
   port: 8080
 

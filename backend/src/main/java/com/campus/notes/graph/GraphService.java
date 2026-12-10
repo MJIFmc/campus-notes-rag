@@ -1,3 +1,13 @@
+/**
+ * 文件作用：按用户维度查询笔记及其引用关系，组装成前端知识图谱所需的节点与边结构。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. 依赖 NoteMapper 与 NoteLinkMapper，构造器注入，无额外事务或缓存。
+ * 2. getGraph 先按 userId 且 isDeleted=false 查询未删除笔记，并 orderByAsc(noteId) 保证输出顺序稳定，再映射为 GraphNodeResponse。
+ * 3. 节点为空时直接返回空的 GraphResponse，避免做无意义的边查询。
+ * 4. 收集有效节点 id 集合后按 userId 查询 NoteLink，过滤掉任一端已删除或不在节点集合内的边，剔除悬挂边与跨用户脏数据。
+ * 5. 最终返回 GraphResponse(nodes, edges)，所有查询都带 userId 条件以实现用户数据隔离。
+ */
 package com.campus.notes.graph;
 
 import java.util.List;

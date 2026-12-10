@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 Mockito 单元测试覆盖 RagSearchService 的语义检索、索引设置查询与全量重建入口，并验证余弦相似度静态方法的边界情况。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. @Mock 掉 NoteMapper、NoteChunkMapper、EmbeddingClient、ApplicationEventPublisher；service() 手工构造 RagSearchService 并注入 EmbeddingProperties（模型、维度 2）与 ObjectMapper。
+ * 2. @BeforeAll 用 TableInfoHelper 预注册 Note、NoteChunk 的 TableInfo，保证 LambdaQueryWrapper 能解析字段名。
+ * 3. cosineRanksMostSimilarChunksFirstAndAppliesTopK 断言结果按余弦分数降序并截断到 topK，查询词会被 trim；searchIsScopedToActiveNotesOwnedByTheUser 用其他用户、已删除笔记的分块验证用户隔离与软删除过滤，并抓取 wrapper 断言 SQL 含 user_id。
+ * 4. settingsReturnsReadOnlyConfigurationAndStatusCounts 校验按 INDEXED/PENDING/PROCESSING/FAILED 统计的计数，并用 verifyNoInteractions 证明只读查询不会触发 embedding 或分块表访问。
+ * 5. reindexMarksAllNotesPendingAndPublishesOneJob 验证把所有笔记状态置为 PENDING 且只发布一次 NoteReindexAllEvent；cosineHandlesZeroVectorsAndDimensionMismatch 覆盖正交向量返回 0、零向量返回 0、维度不一致抛 IllegalArgumentException。
+ */
 package com.campus.notes.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;

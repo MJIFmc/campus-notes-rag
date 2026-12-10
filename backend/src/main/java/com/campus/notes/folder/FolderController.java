@@ -1,3 +1,12 @@
+/**
+ * 文件作用：暴露 /api/folders 下的文件夹查询与创建 REST 接口，把 HTTP 请求转交给 FolderService 并统一包装成 ApiResponse。
+ * 所属层次：接口层（Controller）
+ * 代码逻辑：
+ * 1. 类上 @RestController + @RequestMapping("/api/folders") 声明 JSON 返回与统一路由前缀，构造器注入 FolderService。
+ * 2. GET 接口 list 调用 folderService.list(userId)，结果再包成 FolderListResponse 后由 ApiResponse.ok 返回。
+ * 3. POST 接口 create 用 @Valid @RequestBody 触发记录类上的 Bean Validation 校验，创建成功后返回 201 CREATED 状态码。
+ * 4. 两个接口都通过 @AuthenticationPrincipal AuthUser 取出当前登录用户，currentUserId 在 authUser 为 null 时抛 UNAUTHORIZED，避免越权访问他人数据。
+ */
 package com.campus.notes.folder;
 
 import org.springframework.http.HttpStatus;

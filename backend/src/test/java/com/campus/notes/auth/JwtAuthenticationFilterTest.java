@@ -1,3 +1,13 @@
+/**
+ * 文件作用：验证 JwtAuthenticationFilter 在合法/非法 Bearer 令牌以及豁免路径下的认证行为是否正确。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 MockitoExtension 模拟 JwtService，配合 MockHttpServletRequest/Response 手工构造过滤器链调用 doFilter。
+ * 2. 合法令牌用例在 FilterChain 断言 SecurityContextHolder 中已写入 AuthUser 主体与 ROLE_STUDENT 权限。
+ * 3. 非法令牌用例让 jwtService.parse 抛出 JwtException，断言上下文保持为空（异常不向链上抛出）。
+ * 4. 通过 shouldNotFilter 断言 /api/auth/login 被跳过、/api/notes 需要过滤。
+ * 5. 每个用例后在 @AfterEach 中清空 SecurityContextHolder，避免 ThreadLocal 状态串场。
+ */
 package com.campus.notes.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;

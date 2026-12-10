@@ -1,3 +1,13 @@
+/**
+ * 文件作用：全局兜底并翻译各类异常为统一的 ApiResponse 响应，避免堆栈与框架细节泄漏给前端
+ * 所属层次：基础设施（统一响应/异常处理/请求追踪/限流）
+ * 代码逻辑：
+ * 1. 以 @RestControllerAdvice 声明全局处理；handleBusinessException 直接采用 BusinessException 携带的 ErrorCode 决定状态码与文案
+ * 2. 参数类异常统一归口为 400 PARAM_INVALID：字段校验失败用 describe 拼成「字段: 提示」并以分号连接，为空则回退默认文案；报文不可读、缺参、缺头、类型不匹配、媒体类型不支持/不可接受均只返回默认文案
+ * 3. handleResponseStatus 对 4xx 保留 ResponseStatusException 的原始状态码并优先使用其 reason，5xx 则记录 error 日志后降级为 INTERNAL_ERROR
+ * 4. 资源未找到（404）、请求方法不支持（405）、AccessDeniedException（403）分别映射到对应 ErrorCode
+ * 5. handleUnexpected 捕获 Exception 兜底，日志带上 MDC 中的 requestId；私有方法 badRequest/fail 统一构造 ResponseEntity，保证状态码与响应体 code 一致
+ */
 package com.campus.notes.common;
 
 import java.util.stream.Collectors;

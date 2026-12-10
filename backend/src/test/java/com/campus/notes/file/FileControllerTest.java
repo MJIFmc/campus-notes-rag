@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 MockMvc 切片测试文件接口 FileController 的路由、响应包装与异常映射是否正确。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @WebMvcTest(FileController.class) 只装配该控制器，并用 @MockitoBean 替换 FileStorageService，避免真实落盘。
+ * 2. 配置 @AutoConfigureMockMvc(addFilters = false) 关闭安全过滤器链，再由 @BeforeEach 直接向 TestSecurityContextHolder 放入 AuthUser(9L) 认证对象，让控制器拿到当前用户；@AfterEach 清理上下文。
+ * 3. list/upload/download/delete 分别断言 JSON 包装体的 code 与 data 字段，重点校验 Long 型 fileId 被序列化为字符串（如 "12"）。
+ * 4. download 用例校验 Content-Type、Content-Length 以及 Content-Disposition 中的 attachment 与 filename*=UTF-8'' 编码。
+ * 5. 通过 @Import(GlobalExceptionHandler.class) 引入全局异常处理器，验证跨用户访问时抛出的 BusinessException(RESOURCE_NOT_FOUND) 被映射为 404 与对应错误码。
+ */
 package com.campus.notes.file;
 
 import static org.hamcrest.Matchers.containsString;

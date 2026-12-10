@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 MockMvc 切片测试 NoteController 的 HTTP 契约（状态码、统一响应结构、鉴权入口与异常映射），Service 层全部用 Mock 隔离。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @WebMvcTest(NoteController.class) 只装配 Web 层，@AutoConfigureMockMvc(addFilters = false) 关闭安全过滤器链，@MockitoBean 替换 NoteService，并用 @Import(GlobalExceptionHandler.class) 让业务异常映射为 HTTP 错误码。
+ * 2. @BeforeEach 直接向 TestSecurityContextHolder 写入携带 AuthUser(9L, "alice", "STUDENT") 的 UsernamePasswordAuthenticationToken，以绕过被关闭的 SecurityContextHolderFilter；@AfterEach 清理上下文，避免用例之间相互污染。
+ * 3. 覆盖创建返回 201 且 indexStatus 为 PENDING、更新成功返回递增 version、陈旧版本返回 409、详情返回 tags/outgoingLinks/backlinks、删除缺少 version 或 version 小于 1 时返回 400 且不触达 Service。
+ * 4. 覆盖列表的分页与默认值（page=1、pageSize=20）、tagId 透传给 Service，以及 principal 缺失时返回 401 UNAUTHORIZED。
+ * 5. 断言 data 中 noteId、folderId 等以字符串形式序列化以避免前端长整型精度丢失，并用 verify/verifyNoInteractions 校验 Service 方法入参及是否被调用。
+ */
 package com.campus.notes.note;
 
 import static org.mockito.ArgumentMatchers.any;

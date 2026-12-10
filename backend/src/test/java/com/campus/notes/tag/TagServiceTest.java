@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 Mockito 单元测试覆盖 TagService 的创建与列表逻辑，重点校验名称去空格、重复名冲突、参数边界校验与按用户隔离查询。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. @ExtendWith(MockitoExtension.class) 配合 @Mock TagMapper、@InjectMocks TagService 完全隔离数据库；@BeforeAll 通过 TableInfoHelper 初始化 Tag 实体 TableInfo 以支持 Lambda 列名解析。
+ * 2. createTag 验证入参 "  java  " 先 trim 再落库，插入前用 selectCount 判重，回填自增 tagId 后返回 TagResponse，并抓取实体断言 userId=9、name 已去空格。
+ * 3. rejectsDuplicateName 让 selectCount 返回 1，断言抛 BusinessException(NAME_CONFLICT) 且永不调用 insert；mapsDuplicateKeyExceptionToNameConflict 覆盖并发下数据库唯一键冲突（DuplicateKeyException）降级为同一业务错误码。
+ * 4. rejectsBlankName 与 rejectsNameLongerThanFiftyChars 覆盖空白名与超过 50 字符的边界校验，均抛 PARAM_INVALID，并用 verifyNoInteractions 证明未触达 Mapper。
+ * 5. listsOnlyOwnTagsOrderedByName 抓取 LambdaQueryWrapper，断言查询条件含 user_id、排序为 ORDER BY name ASC，并返回按查询顺序映射的 TagResponse 列表。
+ */
 package com.campus.notes.tag;
 
 import static org.assertj.core.api.Assertions.assertThat;

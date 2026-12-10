@@ -1,3 +1,13 @@
+/**
+ * 文件作用：实现用户注册、登录与当前用户查询的认证业务流程，负责密码校验、落库与令牌签发。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. register 先用 UsernamePolicy.normalize 归一化用户名并校验密码长度与 UTF-8 字节数，再查询重名，存在则抛 USERNAME_EXISTS。
+ * 2. register 把 PasswordEncoder 加密后的密码写入 User，角色固定为 STUDENT；并发插入冲突由 DuplicateKeyException 兜底转为 USERNAME_EXISTS。
+ * 3. login 按用户名查询用户，用户不存在或密码不匹配统一抛 AUTH_FAILED，避免暴露用户名是否注册。
+ * 4. passwordMatches 对超过 72 字节的密码直接判失败，并捕获 IllegalArgumentException 把异常哈希降级为认证失败而非 500。
+ * 5. me 依据 AuthUser 的 userId 回查数据库，用户已被删除时抛 UNAUTHORIZED。
+ */
 package com.campus.notes.auth;
 
 import java.nio.charset.StandardCharsets;

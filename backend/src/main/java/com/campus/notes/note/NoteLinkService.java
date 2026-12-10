@@ -1,3 +1,13 @@
+/**
+ * 文件作用：笔记双向链接服务，解析正文中的 Wiki 链接，在笔记保存时重建出链并在详情查询时组装出链与反向链接
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. rebuild 先按 userId 与 sourceNoteId 删除旧链接，再调用 WikiLinkParser 解析出全部目标标题。
+ * 2. resolve 按标题检索当前用户未删除的笔记，支持「文件夹/标题」形式按目录路径过滤，并优先匹配同文件夹笔记来消歧。
+ * 3. 标题找不到或命中多篇时不抛异常，而是收集为中文警告文本返回，实现异常降级；并用 Set 去重避免重复插入链接。
+ * 4. getLinks 分别查出链与入链后批量加载未删除的目标笔记（用户隔离），出链按查询顺序返回，反向链接按 updatedAt 降序、noteId 倒序排列。
+ * 5. folderPath 递归回溯父目录并用 Map 缓存已算路径，避免重复计算与重复遍历。
+ */
 package com.campus.notes.note;
 
 import java.util.ArrayList;

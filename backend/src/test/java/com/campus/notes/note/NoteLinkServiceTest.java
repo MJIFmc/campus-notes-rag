@@ -1,3 +1,13 @@
+/**
+ * 文件作用：单元测试 NoteLinkService 的重建双链（rebuild）与正反向链接查询（getLinks），覆盖重名、路径消歧、自链和缺失目标等场景。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @ExtendWith(MockitoExtension.class) 声明 NoteLinkMapper/NoteMapper/FolderMapper 三个 @Mock，在 @BeforeEach 中手工 new NoteLinkService 并传入真实 WikiLinkParser；@BeforeAll 用 TableInfoHelper 注册 Note、Folder、NoteLink 的 TableInfo。
+ * 2. rebuildsUniqueLinksAndReportsMissingTargets：mock 文件夹与笔记查询，断言能按标题定位目标并 insert 一条带 userId/sourceNoteId/targetNoteId 的 NoteLink，缺失目标返回“未找到笔记：X”告警。
+ * 3. duplicateTitlePrefersTheSourceFolder 与 folderPathDisambiguatesDuplicateTitles：验证同名笔记优先命中源笔记所在文件夹，其次按 [[文件夹/标题]] 路径消歧。
+ * 4. ambiguousDuplicateTitleIsNotLinkedAndWarns：同名且无法消歧时不写库，只返回提示改用 [[文件夹/重名]] 的告警；selfLinkIsSkippedWithoutWarning 验证指向自身时静默跳过且不产生链接。
+ * 5. getLinksReturnsOutgoingAndBacklinks：用连续两次 selectList 返回值分别模拟出链与入链，断言 NoteLinks 中 outgoingLinks、backlinks 的 noteId 与标题都被正确填充。
+ */
 package com.campus.notes.note;
 
 import static org.assertj.core.api.Assertions.assertThat;

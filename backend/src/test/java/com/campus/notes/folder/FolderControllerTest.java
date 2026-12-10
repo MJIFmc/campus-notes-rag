@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 MockMvc 切片测试目录接口 FolderController 的创建、列表响应格式与错误状态映射。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @WebMvcTest(FolderController.class) 装配控制器，@MockitoBean 打桩 FolderService，使测试不依赖真实数据库。
+ * 2. 因 addFilters = false 跳过了 SecurityContextHolderFilter，@BeforeEach 手动把带 ROLE_STUDENT 的 AuthUser(9L) 认证放入 TestSecurityContextHolder，供 @AuthenticationPrincipal 解析，@AfterEach 负责清理。
+ * 3. create 用例断言 201 状态、code 为 OK、folderId/parentId 被序列化为字符串，并在根目录时校验 parentId 字段不存在，同时检查 requestId 非空。
+ * 4. 分别模拟服务层抛出 BusinessException，验证 PARAM_INVALID → 400、RESOURCE_NOT_FOUND → 404、NAME_CONFLICT → 409 的全局异常映射。
+ * 5. list 用例断言 items 数组长度与元素顺序，并用 verify 确认以当前用户 ID 作为查询条件。
+ */
 package com.campus.notes.folder;
 
 import static org.mockito.ArgumentMatchers.any;

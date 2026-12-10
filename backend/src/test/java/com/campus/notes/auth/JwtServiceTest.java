@@ -1,3 +1,12 @@
+/**
+ * 文件作用：验证 JwtService 的令牌签发与解析、过期校验以及密钥配置的安全边界。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 直接 new JwtService 注入 32 位密钥与有效期，避免依赖 Spring 容器，保持纯单元测试。
+ * 2. 签发用例断言 expiresIn 与用户 ID、用户名、角色在解析后能原样还原。
+ * 3. 过期用例把有效期设为 -1，断言解析时抛出 JwtException。
+ * 4. 密钥校验用例断言过短、空白、null 以及公开占位符密钥在构造阶段即抛 IllegalStateException，防止弱密钥上线。
+ */
 package com.campus.notes.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;

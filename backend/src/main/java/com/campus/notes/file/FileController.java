@@ -1,3 +1,12 @@
+/**
+ * 文件作用：对外暴露 /api/files 下的文件列表、上传、下载、删除 REST 接口。
+ * 所属层次：接口层（Controller）
+ * 代码逻辑：
+ * 1. 构造注入 FileStorageService，全部接口通过 @AuthenticationPrincipal 取 AuthUser，再由 currentUserId 统一提取 userId，为 null 时抛 UNAUTHORIZED。
+ * 2. list 返回 ApiResponse 包裹的 FileListResponse；upload 接收 multipart 的 file 字段，成功后以 201 CREATED 返回 FileResponse。
+ * 3. download 先用服务层完成归属校验拿到 FileDownload，再拼 Content-Disposition（UTF-8 文件名）与 contentLength，contentType 解析失败降级为 application/octet-stream。
+ * 4. delete 直接返回服务层删除结果包装的 FileDeleteResponse；所有业务异常由全局异常处理器统一转成 ApiResponse/BusinessException 语义。
+ */
 package com.campus.notes.file;
 
 import java.nio.charset.StandardCharsets;

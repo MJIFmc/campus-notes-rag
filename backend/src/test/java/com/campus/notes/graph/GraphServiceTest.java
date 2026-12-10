@@ -1,3 +1,13 @@
+/**
+ * 文件作用：验证知识图谱服务 GraphService 组装节点与边的规则，以及查询条件中的用户隔离与软删除过滤。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 使用 @ExtendWith(MockitoExtension.class)，@Mock 掉 NoteMapper 与 NoteLinkMapper，再用 @InjectMocks 注入被测的 GraphService。
+ * 2. 在 @BeforeAll 中通过 TableInfoHelper.initTableInfo 为 Note、NoteLink 预初始化 MyBatis-Plus 表元数据，使 LambdaQueryWrapper 能解析列名。
+ * 3. 主用例同时打桩笔记与链接列表，断言 nodes/edges 的顺序与内容，并验证悬空边（指向不存在笔记）被过滤掉。
+ * 4. 用 ArgumentCaptor 捕获两个 LambdaQueryWrapper，检查生成的 SQL 片段含 user_id 与 is_deleted、参数值包含当前用户 ID 和 false，确保用户隔离与软删除条件生效。
+ * 5. 当用户没有未删除笔记时，断言返回空的 nodes/edges 且完全不查询链接表（verifyNoInteractions）。
+ */
 package com.campus.notes.graph;
 
 import static org.assertj.core.api.Assertions.assertThat;

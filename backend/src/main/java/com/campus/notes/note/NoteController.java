@@ -1,3 +1,13 @@
+/**
+ * 文件作用：笔记 REST 接口，对外提供笔记的增删改查与分页检索端点
+ * 所属层次：接口层（Controller）
+ * 代码逻辑：
+ * 1. 类级 @RequestMapping("/api/notes") 定义统一前缀，各方法用 @AuthenticationPrincipal 注入 AuthUser。
+ * 2. currentUserId 统一做登录校验，AuthUser 为空时抛 BusinessException(UNAUTHORIZED)，实现用户隔离。
+ * 3. create 用 @Valid 校验请求体并以 201 Created 返回；update 携带 version 交给 Service 做乐观锁校验。
+ * 4. delete 在入口处先校验 version >= 1，非法时直接返回 PARAM_INVALID，避免无效的下游查询。
+ * 5. list 把 keyword、folderId、tagId、page、pageSize 原样透传给 NoteService.list 完成过滤与分页。
+ */
 package com.campus.notes.note;
 
 import org.springframework.http.HttpStatus;

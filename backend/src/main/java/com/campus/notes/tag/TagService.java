@@ -1,3 +1,12 @@
+/**
+ * 文件作用：标签业务逻辑层，负责标签名称规范化与校验、同用户下重名校验、创建标签及按用户查询标签列表
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. create 先调用 normalizeName 做边界校验：名称为 null、trim 后为空或长度超过 MAX_NAME_LENGTH(50) 时抛 BusinessException(PARAM_INVALID)。
+ * 2. 再用 nameExists 按 userId + name 统计数量做重名校验，命中则抛 BusinessException(NAME_CONFLICT)；insert 时捕获 DuplicateKeyException 同样转为 NAME_CONFLICT，兜住并发插入导致的唯一索引冲突。
+ * 3. 创建时把当前 userId 写入实体实现用户隔离，插入成功后由数据库自增主键回填，再经 toResponse 转为 TagResponse。
+ * 4. list 使用 lambdaQuery 按 userId 过滤并按 name 升序排序，再通过 stream 映射为 TagResponse 列表，只返回当前用户的标签。
+ */
 package com.campus.notes.tag;
 
 import java.util.List;

@@ -1,3 +1,13 @@
+/**
+ * 文件作用：实现文件上传、列表、下载、删除的核心业务，并同时维护磁盘文件与 file_asset 元数据。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. list 按 userId 过滤并按 createdAt 倒序查询，转成 FileResponse 列表返回，保证用户只能看到自己的文件。
+ * 2. upload 依次校验空文件、单文件大小、扩展名白名单（大小写归一），再用 UUID 生成 storedName；随后 enforceUserQuota 校验文件数与总容量，Files.copy 不带 REPLACE_EXISTING 以“仅新建”方式落盘防止跟随符号链接，落盘或 insert 失败时 cleanupFailedUpload 清理残留文件。
+ * 3. download/delete 均先经 requireOwnedFile 以 fileId+userId 双条件查询，不存在即抛 RESOURCE_NOT_FOUND，实现越权访问与用户隔离；删除时先删磁盘文件再按双条件删记录，文件缺失时仍继续清理元数据。
+ * 4. 所有路径都经 storageRoot/userDirectory/storedPath/realTarget 做 toAbsolutePath+normalize+startsWith 校验并拒绝符号链接，防止目录穿越逃逸上传根目录。
+ * 5. 磁盘 IOException 统一包装为 BusinessException(INTERNAL_ERROR) 抛出，并在清理失败时用 addSuppressed 保留原始异常链，避免静默降级。
+ */
 package com.campus.notes.file;
 
 import java.io.IOException;

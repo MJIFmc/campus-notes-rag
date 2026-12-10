@@ -1,3 +1,12 @@
+/**
+ * 文件作用：暴露注册、登录与当前用户查询的 REST 接口，是认证模块对外的 HTTP 入口。
+ * 所属层次：接口层（Controller）
+ * 代码逻辑：
+ * 1. 构造器注入 AuthService，控制器只做参数绑定与响应封装，不承载业务逻辑。
+ * 2. register 用 @Valid 校验 RegisterRequest，成功后返回 201 CREATED 与 ApiResponse.ok 包裹的 UserResponse。
+ * 3. login 接收 @Valid LoginRequest，透传 AuthService.login 返回令牌与用户信息的 AuthResponse。
+ * 4. me 通过 @AuthenticationPrincipal 取过滤器写入的 AuthUser，为 null 时抛 BusinessException(UNAUTHORIZED) 兜底。
+ */
 package com.campus.notes.auth;
 
 import org.springframework.http.HttpStatus;

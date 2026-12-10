@@ -1,3 +1,14 @@
+/**
+ * 文件作用：以 WebMvcTest 切片验证 AuthController 的注册、登录、当前用户接口的 HTTP 契约与错误码映射。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @WebMvcTest(AuthController.class) 只加载 MVC 切片，AuthService 由 @MockitoBean 打桩，并 @Import 全局异常处理器。
+ * 2. @AutoConfigureMockMvc(addFilters = false) 关闭安全过滤器链，认证信息改由 authentication() 请求后处理器与 TestSecurityContextHolder 直接注入。
+ * 3. 覆盖正常路径：注册返回 201 且 userId 序列化为字符串，登录返回 accessToken 且用户信息不含 username。
+ * 4. 覆盖参数校验失败（用户名过短、非法字符、缺字段、畸形 JSON）、用户名重复 409、密码错误 401 等异常映射。
+ * 5. me 接口用例手工向 TestSecurityContextHolder 写入认证，使 @AuthenticationPrincipal 能解析出当前用户。
+ * 6. 每个用例后清空 TestSecurityContextHolder，防止安全上下文在测试间泄漏。
+ */
 package com.campus.notes.auth;
 
 import static org.mockito.ArgumentMatchers.any;

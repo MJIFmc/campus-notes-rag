@@ -1,3 +1,13 @@
+/**
+ * 文件作用：用纯 Mockito 单元测试覆盖 NoteService 的创建、更新、删除、详情与列表逻辑，重点锁定用户隔离、乐观锁与参数边界。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @ExtendWith(MockitoExtension.class) 与 @Mock 模拟 NoteMapper、NoteTagMapper、FolderMapper、TagMapper、NoteLinkService、NoteIndexService、ApplicationEventPublisher，再通过 @InjectMocks 注入 NoteService，不启动 Spring 容器。
+ * 2. @BeforeAll 借助 MapperBuilderAssistant 与 TableInfoHelper.initTableInfo 手工注册 Note、NoteTag 的 TableInfo，否则 LambdaQueryWrapper/LambdaUpdateWrapper 无法把方法引用解析成列名。
+ * 3. 围绕 Mapper 返回值断言：版本不一致抛 VERSION_CONFLICT，update 影响行数为 0 视为并发落败同样抛 VERSION_CONFLICT，文件夹或标签不属于当前用户时抛 RESOURCE_NOT_FOUND。
+ * 4. 用 ArgumentCaptor 抓取 Wrapper，检查 SQL 片段是否包含 user_id、is_deleted、content_version 等条件，确认删除只把 isDeleted 置真做软删除、标签关系先删后插、创建与更新后发布 NoteIndexEvent、删除后调用 deleteChunks。
+ * 5. 覆盖标题去空格后为空、标题超过 200 字、正文超长、标签数超过 20 个、keyword 超过 100 字以及 page<1、pageSize 越界等边界，验证这些非法请求在落库前即被拦截。
+ */
 package com.campus.notes.note;
 
 import static org.assertj.core.api.Assertions.assertThat;

@@ -1,3 +1,12 @@
+/**
+ * 文件作用：绑定 ai.* 前缀的 AI 服务配置（供应商、接口地址、模型、超时、Token 上限与各厂商密钥），并解析实际生效的 API Key
+ * 所属层次：配置层（@ConfigurationProperties）
+ * 代码逻辑：
+ * 1. 字段内置默认值：provider=deepseek、baseUrl=https://api.deepseek.com、model=deepseek-chat、timeoutSeconds=120、maxTokens=1024。
+ * 2. 通过标准 getter/setter 让 Spring Boot 按 ai.* 外部配置覆盖默认值。
+ * 3. effectiveApiKey 优先返回通用 apiKey；通用 key 为空时按 provider 选择 glmApiKey 或 deepseekApiKey，未知供应商返回空串。
+ * 4. nonBlankKey 统一做 null/空白判断并 trim，防止配置了空串被误判为「已配置密钥」。
+ */
 package com.campus.notes.ai;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;

@@ -1,3 +1,12 @@
+/**
+ * 文件作用：验证 AiProperties 在多供应商（deepseek/glm）配置下 effectiveApiKey() 的选取优先级与降级规则。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 构造 AiProperties 后分别设置通用 apiKey、deepseekApiKey、glmApiKey，断言通用 Key 去除首尾空白后优先级最高。
+ * 2. 断言通用 Key 为空时按 provider（忽略大小写与空格）选用对应供应商的专属 Key。
+ * 3. 断言某个供应商 Key 缺失时绝不会回退去使用另一个供应商的 Key，避免跨供应商串用密钥。
+ * 4. 断言所有 Key 均为空白时 effectiveApiKey() 返回空串表示未配置，并顺带校验 maxTokens 默认值为 1024。
+ */
 package com.campus.notes.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;

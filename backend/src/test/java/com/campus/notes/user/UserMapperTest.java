@@ -1,3 +1,11 @@
+/**
+ * 文件作用：以 @SpringBootTest 集成测试验证 UserMapper 对用户表的写入与按主键查询，并确认用户名唯一约束在数据库层面生效。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. @SpringBootTest 启动完整 Spring 上下文（含 MyBatis-Plus 与数据源），@Autowired 注入 UserMapper；类级 @Transactional 使每个测试方法结束后自动回滚，避免污染测试库。
+ * 2. insertsAndFindsUser 构造 User（username、BCrypt 形式的 passwordHash、Role.STUDENT.name()）调用 insert，断言自增主键 userId 已回填，再用 selectById 查回并比对 username。
+ * 3. rejectsDuplicateUsername 先插入 bob_test 再插入同名用户，断言数据库唯一索引触发 DuplicateKeyException。
+ */
 package com.campus.notes.user;
 
 import static org.assertj.core.api.Assertions.assertThat;

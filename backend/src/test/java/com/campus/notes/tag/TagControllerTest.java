@@ -1,3 +1,13 @@
+/**
+ * 文件作用：用 @WebMvcTest 切片测试 TagController，验证标签创建与列表接口的状态码、统一响应体结构以及业务异常到 HTTP 状态的映射。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 只加载 TagController，用 @MockitoBean 替换 TagService，@Import(GlobalExceptionHandler.class) 引入全局异常处理器，addFilters = false 关闭安全过滤器链。
+ * 2. 关闭过滤器后 SecurityContextHolderFilter 不再加载认证信息，故 @BeforeEach 直接向 TestSecurityContextHolder 写入 AuthUser(9L,"alice","STUDENT") 的 UsernamePasswordAuthenticationToken，使 @AuthenticationPrincipal 能解析当前用户，@AfterEach 清理上下文。
+ * 3. createReturns201AndStringTagId 打桩 tagService.create 后 POST /api/tags，断言 201、code=OK、tagId 以字符串返回且 requestId 非空。
+ * 4. blankNameReturns400 与 duplicateNameReturns409 分别覆盖参数校验失败（PARAM_INVALID/400）和 BusinessException(NAME_CONFLICT) 被全局异常处理器映射为 409。
+ * 5. listReturns200WithItems 覆盖 GET /api/tags 返回 data.items 数组，并 verify 业务方法以当前用户 id 调用一次。
+ */
 package com.campus.notes.tag;
 
 import static org.mockito.ArgumentMatchers.any;

@@ -1,3 +1,12 @@
+/**
+ * 文件作用：基于 jjwt 生成与解析 HS256 签名的 JWT，为登录签发令牌并为过滤器提供身份解析能力。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. 构造器读取 jwt.secret 与 jwt.expires-in，校验密钥非空白、非示例占位值且不少于 32 字节，否则启动期抛 IllegalStateException 快速失败。
+ * 2. 用校验通过的密钥构建 HMAC SecretKey，防止密钥过短导致签名算法被弱化。
+ * 3. generate 以 userId 为 subject，附带 username、role 声明与签发/过期时间，签名后封装为含有效期秒数的 JwtToken。
+ * 4. parse 校验签名与有效期后从 Claims 还原 AuthUser，令牌非法或过期时由 jjwt 抛 JwtException 交由调用方处理。
+ */
 package com.campus.notes.auth;
 
 import java.nio.charset.StandardCharsets;

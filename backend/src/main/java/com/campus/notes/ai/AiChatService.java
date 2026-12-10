@@ -1,3 +1,13 @@
+/**
+ * 文件作用：AI 问答业务编排：按用户检索笔记片段、拼装带来源编号的提示词并调用大模型生成带引用的回答
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. ask 先 trim 并校验 question（非空且不超过 1000 字），topK 缺省取 5 并限制在 1–10，不合法抛 PARAM_INVALID。
+ * 2. 调用 RagSearchService.search(userId, ...) 按用户隔离检索，结果为空时直接返回固定提示语「笔记中没有找到相关内容」与空来源列表。
+ * 3. buildUserPrompt 按 MAX_PROMPT_LENGTH 预算逐条截断来源标题/章节/内容并编号 [1][2]…，一旦超出预算即停止收录，避免提示词超长。
+ * 4. 以固定的 SYSTEM_PROMPT 约束模型仅依据笔记作答、必须标注来源编号并忽略笔记内容中的指令注入；调用 AiChatClient.chat 获取回答。
+ * 5. 业务异常原样上抛，其它运行时异常降级为 INTERNAL_ERROR；空回答视为异常，最终答案截断至 8000 字并附带截断后的来源列表。
+ */
 package com.campus.notes.ai;
 
 import com.campus.notes.ai.dto.AiChatResponse;

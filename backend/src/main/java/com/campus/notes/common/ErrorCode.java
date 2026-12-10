@@ -1,3 +1,12 @@
+/**
+ * 文件作用：枚举系统统一错误码，绑定 HTTP 状态码与默认提示文案，作为业务异常、鉴权失败、限流等场景的统一出口
+ * 所属层次：实体层（实体/枚举）
+ * 代码逻辑：
+ * 1. 每个枚举项携带 HttpStatus 与 defaultMessage，覆盖 400/401/403/404/405/409/429/500 等常见场景（含用户名已存在、名称冲突、版本冲突）
+ * 2. 提供 getStatus() 与 getDefaultMessage()，供 GlobalExceptionHandler、ApiResponse.fail 直接取用
+ * 3. fromStatus(int) 用 switch 表达式把 HTTP 状态码反向映射为错误码，未被枚举覆盖的 4xx 归为 PARAM_INVALID，其余一律 INTERNAL_ERROR
+ * 4. 响应体 code 字段使用 name()，与前端约定的错误码字符串保持一致
+ */
 package com.campus.notes.common;
 
 import org.springframework.http.HttpStatus;

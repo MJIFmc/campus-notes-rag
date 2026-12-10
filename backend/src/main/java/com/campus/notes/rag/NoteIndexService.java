@@ -1,3 +1,13 @@
+/**
+ * 文件作用：笔记索引的核心流程，负责把 Markdown 正文切块、向量化并整篇替换写入 note_chunk，同时维护索引状态。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. indexNote() 先按 userId + noteId + isDeleted=false + contentVersion 查出当前笔记，再以同样条件把 indexStatus 置为 PROCESSING，靠更新影响行数为 0 判定版本已过期或已被他人处理并直接返回（乐观并发控制）。
+ * 2. 调用 MarkdownChunker 切块，标题非空时拼成“标题 + 换行 + 正文”再交给 EmbeddingClient，随后 validateEmbeddings 校验条数、维度与数值有限性，并用 ObjectMapper 序列化为 JSON 字符串。
+ * 3. 组装 NoteChunk 时写入 userId/noteId/chunkIndex/heading/content/embedding 以及 embeddingModel、embeddingDim，便于识别模型变更。
+ * 4. 落库前再次复查版本是否仍然有效，通过后才调用 NoteChunkStore.replace 事务替换旧分块；任一步抛异常则把状态写为 FAILED 并记录 error 日志，成功则写 INDEXED。
+ * 5. reindexAll() 查出该用户所有未删除笔记按 noteId 升序逐篇重建，单篇异常只记日志不影响后续；deleteChunks() 委托 NoteChunkStore 清理分块。
+ */
 package com.campus.notes.rag;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;

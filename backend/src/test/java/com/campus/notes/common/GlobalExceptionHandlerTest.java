@@ -1,3 +1,12 @@
+/**
+ * 文件作用：以直接调用处理方法的单元测试，逐条锁定 GlobalExceptionHandler 对业务异常、请求参数异常与 ResponseStatusException 的映射约定。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 复用同一个 handler 实例，直接调用 handleBusinessException / handleMissingParameter / handleMissingHeader / handleTypeMismatch / handleMediaTypeNotSupported / handleUnexpected 等分支，不经过 MockMvc。
+ * 2. 断言业务异常按 ErrorCode 映射为 CONFLICT 等状态码与对应 code；缺失参数、缺失请求头、类型不匹配、媒体类型不支持统一为 400 + PARAM_INVALID。
+ * 3. 针对 handleResponseStatus 覆盖 429、404、403、401、409 等客户端状态码的 code 与 message 回退规则，并验证 5xx 服务端状态被降级为 500 + INTERNAL_ERROR，避免内部细节外泄。
+ * 4. 辅助方法 parameter() 通过反射 sampleHandler 构造 MethodParameter，供需要 MethodParameter 参数的异常构造器使用。
+ */
 package com.campus.notes.common;
 
 import static org.assertj.core.api.Assertions.assertThat;

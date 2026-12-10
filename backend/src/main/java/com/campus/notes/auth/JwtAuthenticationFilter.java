@@ -1,3 +1,12 @@
+/**
+ * 文件作用：逐个请求解析 Authorization 中的 Bearer JWT，把认证身份写入 SecurityContext，实现无状态鉴权。
+ * 所属层次：安全组件（过滤器/认证入口/鉴权处理器）
+ * 代码逻辑：
+ * 1. 继承 OncePerRequestFilter，shouldNotFilter 对 /api/auth/register 与 /api/auth/login 放行，公开接口不解析令牌。
+ * 2. 读取 Authorization 头，缺失或不以 "Bearer " 开头时直接放行，交由后续安全链判断是否需要认证。
+ * 3. 截取并 trim 令牌后调用 JwtService.parse 得到 AuthUser，构造带 ROLE_ 前缀权限的 UsernamePasswordAuthenticationToken 并补充请求详情。
+ * 4. 令牌非法、过期或 subject 非数字时捕获 JwtException/IllegalArgumentException，清空 SecurityContext 后继续放行，不中断请求。
+ */
 package com.campus.notes.auth;
 
 import java.io.IOException;

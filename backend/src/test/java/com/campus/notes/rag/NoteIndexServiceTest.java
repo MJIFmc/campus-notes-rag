@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 Mockito 单元测试覆盖 NoteIndexService 的笔记索引流程，校验状态流转（PENDING→PROCESSING→INDEXED/FAILED）、分块落库以及陈旧任务的防护。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. @ExtendWith(MockitoExtension.class) 加 @Mock 隔离 NoteMapper、NoteChunkStore、EmbeddingClient；service() 手工 new NoteIndexService 并注入测试用 EmbeddingProperties（模型 test-model、维度 3）与 ObjectMapper。
+ * 2. @BeforeAll initTableInfo 通过 MapperBuilderAssistant 与 TableInfoHelper 手动注册 Note、NoteChunk 的 TableInfo，否则 Lambda 条件构造器无法解析列名。
+ * 3. indexesChunksAndTransitionsCurrentVersionToIndexed 校验调用 embedding 后按 userId/noteId/chunkIndex/heading/content 组装 NoteChunk，并经 noteChunkStore.replace 整体替换旧分块。
+ * 4. embeddingFailureMarksCurrentVersionFailedWithoutReplacingChunks、chunkPersistenceFailureMarksCurrentVersionFailed 模拟异常，断言状态落到 FAILED 且不替换分块；staleJob* 用例让 selectOne 返回 null 或第二次查不到，验证版本号与软删除条件失效时提前返回、既不更新状态也不触达分块。
+ * 5. 辅助方法 assertStatuses 用 ArgumentCaptor 抓取每次 noteMapper.update 的 Note 与 LambdaUpdateWrapper，断言只更新 index_status（标题与正文为 null）、SQL 含 content_version、is_deleted 与 updated_at = updated_at；reindexAllContinuesAfterOneNoteFails 用 spy 抛异常验证单条失败不影响后续笔记。
+ */
 package com.campus.notes.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;

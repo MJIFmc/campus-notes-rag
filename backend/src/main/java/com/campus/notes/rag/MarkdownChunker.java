@@ -1,3 +1,13 @@
+/**
+ * 文件作用：把一篇 Markdown 笔记切分成带标题路径的语义块，作为向量化与检索的最小单位。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. chunk() 先统一换行符并去除 BOM 与 YAML frontmatter，再逐行交给内部 Collector 处理，空文档直接返回空列表。
+ * 2. Collector 用长度 7 的 headings 数组维护标题栈（同级或更高级标题覆盖并清空下级），拼成“一级 > 二级”形式的 heading，并识别 ``` / ~~~ 围栏，围栏内不解析标题。
+ * 3. 段落按空行刷出并累积进 group，超过 MAX_CHUNK_LENGTH=900 时先落盘当前 group；超长段落按 LONG_CHUNK_LENGTH=800 切分并保留 OVERLAP_LENGTH=80 重叠。
+ * 4. 全程受 MAX_CHUNKS=200 上限约束，块总数达标后 accept/emit 直接短路，避免异常文档耗尽内存。
+ * 5. 最终产出 Chunk(heading, content) record 列表，heading 可为 null 表示未归属任何标题。
+ */
 package com.campus.notes.rag;
 
 import java.util.ArrayList;

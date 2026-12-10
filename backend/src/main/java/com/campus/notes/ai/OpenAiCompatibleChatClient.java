@@ -1,3 +1,13 @@
+/**
+ * 文件作用：用 Spring RestClient 实现 OpenAI 兼容协议的大模型对话调用，作为 AiChatClient 的具体实现
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. 构造时用 SimpleClientHttpRequestFactory 设置 10 秒连接超时与 properties.timeoutSeconds 读超时，并以 baseUrl 构建 RestClient。
+ * 2. chat 先解析 effectiveApiKey，缺失时抛 INTERNAL_ERROR 提示配置 AI_API_KEY，然后组装 system/user 两条消息、temperature=0.2 与 max_tokens 请求体。
+ * 3. 以 Bearer 认证 POST /chat/completions；401/403、429 与其它 HTTP 状态分别转换为可读中文错误，网络异常统一降级为「AI 服务请求失败」。
+ * 4. 对响应做 null 与 choices/message 分层校验，非法响应抛 INTERNAL_ERROR，正常则返回首条 choice 的 content。
+ * 5. 内部用 ChatRequest/ChatMessage/ChatResponse/Choice 等私有 record 映射请求与响应 JSON。
+ */
 package com.campus.notes.ai;
 
 import com.campus.notes.common.BusinessException;

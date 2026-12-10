@@ -1,3 +1,13 @@
+/**
+ * 文件作用：笔记核心业务服务，负责笔记的创建、更新、软删除、详情与分页查询，并联动标签、双向链接和 RAG 索引
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. create/update 先用 normalizeTitle、normalizeContent、normalizeTagIds 做长度与去重校验，再经 requireOwnedFolder/requireOwnedTags 校验文件夹与标签归属当前用户。
+ * 2. 更新与删除采用乐观锁：LambdaUpdateWrapper 同时匹配 noteId、userId、isDeleted=false 与旧 contentVersion，影响行数为 0 时抛 VERSION_CONFLICT。
+ * 3. 删除为软删除，仅置 isDeleted=true 并递增版本号，同时清理 note_tag 关联并调用 noteIndexService.deleteChunks 下线索引分片。
+ * 4. 写入后重建 Wiki 双向链接（noteLinkService.rebuild）并发布 NoteIndexEvent，由索引服务异步处理，链接警告随响应返回。
+ * 5. 查询一律附加 userId 与 isDeleted=false 条件实现用户隔离，list 对 page/pageSize 做边界校验并限制 pageSize 不超过 100。
+ */
 package com.campus.notes.note;
 
 import java.util.LinkedHashSet;

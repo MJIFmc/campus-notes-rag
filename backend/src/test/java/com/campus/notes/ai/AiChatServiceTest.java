@@ -1,3 +1,13 @@
+/**
+ * 文件作用：以 Mockito 单元测试验证 AiChatService 的检索增强问答流程、提示词裁剪与异常降级行为。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @Mock 模拟 RagSearchService，用内部类 FakeChatClient 记录 systemPrompt、userPrompt 与调用次数，隔离真实大模型调用。
+ * 2. 覆盖检索结果为空时直接返回「笔记中没有找到相关内容」且不调用模型，并校验 search 的 userId、问题与 topK 参数被原样透传。
+ * 3. 校验顺序编号来源、来源字段（标题/章节/内容）截断并追加省略号、系统与用户提示词长度上限，以及答案首尾空白清理。
+ * 4. 校验模型抛异常与空回答统一转换为 BusinessException(INTERNAL_ERROR) 的可读文案，且不泄露底层异常详情。
+ * 5. 校验 settings() 仅返回 provider/baseUrl/model 与 configured 布尔值，不暴露真实 API Key，也不触发检索或模型调用。
+ */
 package com.campus.notes.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;

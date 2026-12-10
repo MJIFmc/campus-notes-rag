@@ -1,3 +1,13 @@
+/**
+ * 文件作用：基于 Ollama /api/embed 接口实现 EmbeddingClient，把文本批量转成 float 向量。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. 构造时用 EmbeddingProperties 的 baseUrl 建 RestClient，连接超时 10 秒、读超时 180 秒（适配本地大模型冷启动）。
+ * 2. embed() 空输入直接返回空列表，否则把输入按 MAX_BATCH_SIZE=8 分批 POST /api/embed，顺序拼接各批结果。
+ * 3. 对每批响应校验非空且向量条数与本批文本数一致，否则抛 BusinessException(INTERNAL_ERROR)。
+ * 4. toVector() 逐条校验维度必须等于配置 dimension、每个分量必须是有限数值，再转 float[]，异常统一转为业务异常而非静默降级。
+ * 5. 捕获 RestClientException 并包装成带服务地址提示的业务异常，便于排查 Ollama 未启动的问题。
+ */
 package com.campus.notes.rag;
 
 import com.campus.notes.common.BusinessException;

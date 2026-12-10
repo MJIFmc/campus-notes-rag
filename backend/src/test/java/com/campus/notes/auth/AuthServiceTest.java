@@ -1,3 +1,14 @@
+/**
+ * 文件作用：用 Mockito 单元测试覆盖 AuthService 的注册、登录、当前用户查询三条主流程及其边界与异常分支。
+ * 所属层次：测试层（JUnit 测试）
+ * 代码逻辑：
+ * 1. 用 @Mock 隔离 UserMapper、PasswordEncoder、JwtService，@InjectMocks 注入待测 AuthService。
+ * 2. 注册用例验证用户名首尾空格被裁剪、密码经 BCrypt 编码后落库、角色固定为 STUDENT，并用 ArgumentCaptor 断写入参。
+ * 3. 参数化用例覆盖保留用户名、非法用户名（空格、连字符、中文、脚本标签、过短）以及超 BCrypt 72 字节和全空白密码的拒绝。
+ * 4. 注册用例还验证并发下 insert 抛 DuplicateKeyException 时被映射为 USERNAME_EXISTS，且查重命中后不再执行插入。
+ * 5. 登录用例验证密码匹配后由 JwtService 生成令牌、返回 expiresIn 与不带用户名的 LoginUserResponse，用户不存在或密码错误统一抛 AUTH_FAILED。
+ * 6. me 用例验证按主键查询用户，用户已删除时抛 UNAUTHORIZED 而不是返回空对象。
+ */
 package com.campus.notes.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;

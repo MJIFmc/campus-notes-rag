@@ -1,3 +1,13 @@
+/**
+ * 文件作用：实现语义检索的计算与结果组装，并提供索引状态统计和全量重建的触发逻辑。
+ * 所属层次：业务层（Service）
+ * 代码逻辑：
+ * 1. search() 先做边界校验：topK 必须落在 1~20，query 去空白后不能为空，否则抛 PARAM_INVALID；随后把查询文本向量化并校验返回单条有效向量。
+ * 2. 只保留当前用户 indexStatus=INDEXED 的未删除笔记，再按 userId 读取其全部分块，逐块跳过非本人、笔记未命中或向量缺失/长度不一致的数据，用余弦相似度算分，异常解析仅 warn 跳过；最后按 score 倒序截取 topK。
+ * 3. settings() 统计该用户笔记总数与 PENDING/PROCESSING/INDEXED/FAILED 各状态数量，并带上 provider、baseUrl、model、dimension 供前端展示。
+ * 4. reindex() 标注 @Transactional，把该用户全部未删除笔记状态批量置为 PENDING（用 setSql("updated_at = updated_at") 避免误触发时间更新）后发布 NoteReindexAllEvent 异步重建，返回待重建数量。
+ * 5. activeNotes() 统一以 userId + isDeleted=false 查询做用户隔离与软删除过滤，cosine() 对维度不等、空向量分别抛异常或返回 0。
+ */
 package com.campus.notes.rag;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
