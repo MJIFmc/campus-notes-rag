@@ -45,10 +45,12 @@ public class RateLimitService {
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
     private final Clock clock;
 
+    // 无参构造，IOC也会默认调用这个，默认使用 Clock.systemUTC()
     public RateLimitService() {
         this(Clock.systemUTC());
     }
 
+    //私有的类，没有@Autowired，主要是留给同包下的单元测试调用的。测试时可以传入固定的时间或可控的 Clock
     RateLimitService(Clock clock) {
         this.clock = clock;
     }
@@ -59,15 +61,21 @@ public class RateLimitService {
      * @return true when the call is within the limit, false when it should be rejected
      */
     public boolean tryAcquire(Long userId, Action action) {
+        //clock是当前的系统时间，上面在无参构造中赋值了
         long now = clock.millis();
         String key = userId + ":" + action.name();
+        //AtomicBoolean：Java发布的线程安全布尔值，不需要自己额外加锁。另外由于后面要使用lambda，而lambda不能修改外部变量的值，这里处理成对象就可以在lambda中修改了
         AtomicBoolean allowed = new AtomicBoolean(false);
+
         windows.compute(key, (ignored, window) -> {
+            //窗口还没建立（用户第一次调用），窗口已经过期
             if (window == null || now - window.startMillis() >= action.windowMillis()) {
-                allowed.set(true);
-                return new Window(now, 1);
+                allowed.set(true);//放行
+                return new Window(now, 1);  //创建一个新的窗口
             }
+            //窗口未过期，但是计数已经超过上线
             if (window.count() >= action.limit()) {
+                //保持拒绝，返回当前Windows
                 return window;
             }
             allowed.set(true);

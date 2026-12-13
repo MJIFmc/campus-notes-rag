@@ -51,14 +51,18 @@ public class AiChatController {
     //semaphore是一个Java提供的类，作用是限制同一时刻最多有多少个线程能进入某段代码
     private final Semaphore chatSlots = new Semaphore(MAX_CONCURRENT_REQUESTS);
 
+    //入场校验
     @PostMapping("/chat")
     public ApiResponse<AiChatResponse> chat(
             @AuthenticationPrincipal AuthUser authUser,
             @Valid @RequestBody AiChatRequest request) {
+        // 请求体不能为空
         if (request == null) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "请求体不能为空");
         }
+        // 登录校验
         Long userId = currentUserId(authUser);
+        // 限流
         if (!rateLimitService.tryAcquire(userId, RateLimitService.Action.AI_CHAT)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS,
                     "AI 问答请求过于频繁，请稍后再试");
@@ -67,6 +71,8 @@ public class AiChatController {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS,
                     "AI 服务当前繁忙，请稍后再试");
         }
+
+        //调用业务层处理问题并归还许可
         try {
             return ApiResponse.ok(aiChatService.ask(userId, request.question(), request.topK()));
         } finally {
@@ -74,10 +80,13 @@ public class AiChatController {
         }
     }
 
+    //配置查询入口
     @GetMapping("/settings")
     public ApiResponse<AiSettingsResponse> settings(
+            //Spring Security 提供的注解，用来从当前安全上下文（SecurityContext）中提取已认证登录的用户对象 AuthUser
             @AuthenticationPrincipal AuthUser authUser) {
-        currentUserId(authUser);
+        
+        currentUserId(authUser);//底部定义的登录校验
         return ApiResponse.ok(aiChatService.settings());
     }
 
