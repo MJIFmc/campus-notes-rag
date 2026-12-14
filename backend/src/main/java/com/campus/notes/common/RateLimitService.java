@@ -84,6 +84,7 @@ public class RateLimitService {
         return allowed.get();
     }
 
+    //record：不可变对象，包含了取值设值函数、自动比值、哈希计算、格式化输出
     private record Window(long startMillis, int count) {
     }
 }

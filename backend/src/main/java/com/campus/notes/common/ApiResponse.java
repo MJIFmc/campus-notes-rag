@@ -12,7 +12,7 @@ package com.campus.notes.common;
 import java.util.UUID;
 
 import org.slf4j.MDC;
-
+//record：不可变对象，包含了取值设值函数、自动比值、哈希计算、格式化输出
 public record ApiResponse<T>(String code, String message, T data, String requestId) {
 
     public static <T> ApiResponse<T> ok(T data) {
@@ -32,7 +32,9 @@ public record ApiResponse<T>(String code, String message, T data, String request
     }
 
     private static String currentRequestId() {
+        //MDC — Mapped Diagnostic Context，线程绑定的键值诊断上下文，常用于日志与链路追踪。
         String id = MDC.get(RequestIdFilter.MDC_KEY);
+        //如果当前线程的 MDC 里拿不到 requestId，就实时生成一个新的随机 UUID 字符串，避免响应体中出现 null 的 requestId
         return id != null ? id : UUID.randomUUID().toString();
     }
 }
