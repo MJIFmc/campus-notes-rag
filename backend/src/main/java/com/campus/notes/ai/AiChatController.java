@@ -76,6 +76,7 @@ public class AiChatController {
         try {
             return ApiResponse.ok(aiChatService.ask(userId, request.question(), request.topK()));
         } finally {
+            // 线程释放
             chatSlots.release();
         }
     }
