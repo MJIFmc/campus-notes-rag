@@ -25,82 +25,101 @@ import org.springframework.web.client.RestClientResponseException;
 @Component
 public class OpenAiCompatibleChatClient implements AiChatClient {
 
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
-    private static final double TEMPERATURE = 0.2;
+        // 连接超时
+        private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+        // 模型温度
+        private static final double TEMPERATURE = 0.2;
 
-    private final RestClient restClient;
-    private final AiProperties properties;
+        private final RestClient restClient;
+        private final AiProperties properties;
 
-    public OpenAiCompatibleChatClient(RestClient.Builder restClientBuilder,
-                                      AiProperties properties) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(CONNECT_TIMEOUT);
-        requestFactory.setReadTimeout(Duration.ofSeconds(Math.max(1, properties.getTimeoutSeconds())));
-        this.restClient = restClientBuilder
-                .baseUrl(properties.getBaseUrl())
-                .requestFactory(requestFactory)
-                .build();
-        this.properties = properties;
-    }
-
-    @Override
-    public String chat(String systemPrompt, String userPrompt) {
-        String apiKey = properties.effectiveApiKey();
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-                    "AI 服务未配置，请在服务端环境变量中配置 AI_API_KEY");
+        // 构造函数
+        // RestClient：SpringBoot的同步HTTP客户端
+        // AiProperties：AiProperties类用于配置OpenAI的API密钥、模型、超时时间等信息。
+        public OpenAiCompatibleChatClient(RestClient.Builder restClientBuilder,
+                        AiProperties properties) {
+                // 请求工厂，并设置连接超时时间为10秒
+                SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+                requestFactory.setConnectTimeout(CONNECT_TIMEOUT);
+                requestFactory.setReadTimeout(Duration.ofSeconds(Math.max(1, properties.getTimeoutSeconds())));
+                //
+                this.restClient = restClientBuilder
+                                .baseUrl(properties.getBaseUrl())
+                                .requestFactory(requestFactory)
+                                .build();
+                this.properties = properties;
         }
 
-        ChatRequest request = new ChatRequest(
-                properties.getModel(),
-                List.of(new ChatMessage("system", systemPrompt),
-                        new ChatMessage("user", userPrompt)),
-                TEMPERATURE,
-                properties.getMaxTokens());
-        ChatResponse response;
-        try {
-            response = restClient.post()
-                    .uri("/chat/completions")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey.trim())
-                    .body(request)
-                    .retrieve()
-                    .body(ChatResponse.class);
-        } catch (RestClientResponseException ex) {
-            int status = ex.getStatusCode().value();
-            if (status == 401 || status == 403) {
-                throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-                        "AI 服务认证失败，请检查 API Key");
-            }
-            if (status == 429) {
-                throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-                        "AI 服务请求过于频繁，请稍后重试");
-            }
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-                    "AI 服务请求失败（HTTP " + status + "）");
-        } catch (RestClientException ex) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-                    "AI 服务请求失败，请稍后重试");
+        @Override
+        public String chat(String systemPrompt, String userPrompt) {
+                // 获取API密钥
+                String apiKey = properties.effectiveApiKey();
+                // isBlank() 方法判断字符串是否为空或者长度为 0
+                if (apiKey == null || apiKey.isBlank()) {
+                        throw new BusinessException(ErrorCode.INTERNAL_ERROR,
+                                        "AI 服务未配置，请在服务端环境变量中配置 AI_API_KEY");
+                }
+
+                // 构建请求体
+                ChatRequest request = new ChatRequest(
+                                properties.getModel(),
+                                List.of(new ChatMessage("system", systemPrompt),
+                                                new ChatMessage("user", userPrompt)),
+                                TEMPERATURE,
+                                properties.getMaxTokens());
+                // https 请求
+                ChatResponse response;
+                try {
+                        response = restClient.post()
+                                        .uri("/chat/completions")
+                                        // 设置请求头（请求头名称+认证类型+密匙）
+                                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey.trim())
+                                        .body(request)
+                                        //反序列化
+                                        .retrieve()
+                                        .body(ChatResponse.class);
+                } catch (RestClientResponseException ex) {
+                        //异常处理
+                        int status = ex.getStatusCode().value();
+                        if (status == 401 || status == 403) {
+                                throw new BusinessException(ErrorCode.INTERNAL_ERROR,
+                                                "AI 服务认证失败，请检查 API Key");
+                        }
+                        if (status == 429) {
+                                throw new BusinessException(ErrorCode.INTERNAL_ERROR,
+                                                "AI 服务请求过于频繁，请稍后重试");
+                        }
+                        throw new BusinessException(ErrorCode.INTERNAL_ERROR,
+                                        "AI 服务请求失败（HTTP " + status + "）");
+                } catch (RestClientException ex) {
+                        throw new BusinessException(ErrorCode.INTERNAL_ERROR,
+                                        "AI 服务请求失败，请稍后重试");
+                }
+
+                // 响应校验
+                if (response == null || response.choices() == null || response.choices().isEmpty()
+                                || response.choices().get(0) == null
+                                || response.choices().get(0).message() == null) {
+                        throw new BusinessException(ErrorCode.INTERNAL_ERROR,
+                                        "AI 服务返回了无效响应，请稍后重试");
+                }
+                return response.choices().get(0).message().content();
         }
 
-        if (response == null || response.choices() == null || response.choices().isEmpty()
-                || response.choices().get(0) == null
-                || response.choices().get(0).message() == null) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR,
-                    "AI 服务返回了无效响应，请稍后重试");
+        // record 类，轻量数据类，编译器会自动生成构造函数、getter 和 equals 方法
+        // ChatRequest 类，用于封装请求体数据
+        // 模型、消息统、温度、最大生成长度
+        private record ChatRequest(String model, List<ChatMessage> messages, double temperature,
+                        @JsonProperty("max_tokens") int maxTokens) {
         }
-        return response.choices().get(0).message().content();
-    }
 
-    private record ChatRequest(String model, List<ChatMessage> messages, double temperature,
-                               @JsonProperty("max_tokens") int maxTokens) {
-    }
+        private record ChatMessage(String role, String content) {
+        }
 
-    private record ChatMessage(String role, String content) {
-    }
+        private record ChatResponse(List<Choice> choices) {
+        }
 
-    private record ChatResponse(List<Choice> choices) {
-    }
-
-    private record Choice(ChatMessage message) {
-    }
+        // Choice 类，用于封装响应数据
+        private record Choice(ChatMessage message) {
+        }
 }
