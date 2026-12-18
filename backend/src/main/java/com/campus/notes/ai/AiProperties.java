@@ -1,19 +1,17 @@
-/**
- * 文件作用：绑定 ai.* 前缀的 AI 服务配置（供应商、接口地址、模型、超时、Token 上限与各厂商密钥），并解析实际生效的 API Key
- * 所属层次：配置层（@ConfigurationProperties）
- * 代码逻辑：
- * 1. 字段内置默认值：provider=deepseek、baseUrl=https://api.deepseek.com、model=deepseek-chat、timeoutSeconds=120、maxTokens=1024。
- * 2. 通过标准 getter/setter 让 Spring Boot 按 ai.* 外部配置覆盖默认值。
- * 3. effectiveApiKey 优先返回通用 apiKey；通用 key 为空时按 provider 选择 glmApiKey 或 deepseekApiKey，未知供应商返回空串。
- * 4. nonBlankKey 统一做 null/空白判断并 trim，防止配置了空串被误判为「已配置密钥」。
- */
 package com.campus.notes.ai;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+// @ConfigurationProperties：Spring Boot 提供的批量外部配置绑定注解。
 @ConfigurationProperties(prefix = "ai")
+// prefix = "ai"：告诉 Spring Boot 只盯着配置文件/环境变量里以 ai.（或
+// AI_）开头的那一组配置。SpringBoot启动时，会把这组配置逐个匹配到类的属性上，并调用对应的set方法进行设置
+// 类型安全与集中管理：像 timeoutSeconds 和 maxTokens 会自动从字符串转成 int；所有 AI
+// 相关配置都收拢在一个类里，其他业务类（如 OpenAiCompatibleChatClient）只需要注入这一个 AiProperties
+// 对象就行，不用到处写 @Value。
 public class AiProperties {
 
+    // 给所有属性都设置了默认值
     private String provider = "deepseek";
     private String baseUrl = "https://api.deepseek.com";
     private String model = "deepseek-chat";
@@ -72,20 +70,33 @@ public class AiProperties {
     }
 
     public String effectiveApiKey() {
+        // 判断是否为空否则返回trim后的字符串
         String genericKey = nonBlankKey(apiKey);
+
+        // 有主key则直接返回主key
         if (genericKey != null) {
             return genericKey;
         }
+
+        // 否则校验provider是否为glm
+        // equalsIgnoreCase: 忽略大小写比较字符串
         boolean useGlm = provider != null && "glm".equalsIgnoreCase(provider.trim());
+
+        // provider为空或者不为glm则返回空字符串
         if (!useGlm && (provider == null || provider.isBlank()
                 || !"deepseek".equalsIgnoreCase(provider.trim()))) {
             return "";
         }
+
+        // 按厂商取出对应的 Key，是否为glm则返回glmApiKey，否则返回deepseekApiKey
         String providerKey = nonBlankKey(useGlm ? glmApiKey : deepseekApiKey);
+        // 保底返回空串
         return providerKey == null ? "" : providerKey;
     }
 
+    // nonBlankKey：判断字符串是否为空或长度为 0，是就返回null，否则返回trim()后的字符串
     private static String nonBlankKey(String key) {
+        // isblank()：判断字符串是否为空或长度为 0
         return key == null || key.isBlank() ? null : key.trim();
     }
 

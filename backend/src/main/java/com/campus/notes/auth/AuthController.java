@@ -38,6 +38,9 @@ public class AuthController {
         this.authService = authService;
     }
 
+    // 注册
+    // @RequestBody反序列化请求体
+    // @Valid参数校验，校验规则有对应的参数的注解定义
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<UserResponse>> register(
             @Valid @RequestBody RegisterRequest request) {
