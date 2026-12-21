@@ -41,18 +41,27 @@ public class AuthController {
     // 注册
     // @RequestBody反序列化请求体
     // @Valid参数校验，校验规则有对应的参数的注解定义
+    // ResponseEntity<T> 是 Spring Framework 提供的一个类（位于 org.springframework.http
+    // 包），用来完整地表示一个 HTTP 响应。包含响应头、响应体、状态码等信息。
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<UserResponse>> register(
             @Valid @RequestBody RegisterRequest request) {
+        //一版return不用设置响应头，spb会自动设置标准响应头，只有在需要传令牌、文件等特殊情况才需要自己设置
+        //设置状态码为201，201 Created：专门表示“请求成功，并且服务器新建了一个持久化资源”。
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(authService.register(request)));
     }
 
+    // 登录
     @PostMapping("/login")
     public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.ok(authService.login(request));
     }
 
+    // 查询当前用户信息
+    //使用的是apiresponse而不是responseentity，这是因为我们这里不需要设置状态码为201而是使用默认的200即可
+    //200 OK：表示“请求成功了”（最通用的成功状态）。适合查询（如 GET /me）或校验/执行动作（如 POST /login 登录换令牌）。
+    //apiresponse封装了响应体，返回给前端
     @GetMapping("/me")
     public ApiResponse<UserResponse> me(@AuthenticationPrincipal AuthUser authUser) {
         if (authUser == null) {

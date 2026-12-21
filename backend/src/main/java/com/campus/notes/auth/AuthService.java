@@ -42,10 +42,15 @@ public class AuthService {
         this.jwtService = jwtService;
     }
 
+    // 用户注册
     public UserResponse register(RegisterRequest request) {
+        // 获取用户名并且交给usernamepolicy进行用户名格式校验
         String username = UsernamePolicy.normalize(request.username());
+        // 密码格式校验
         validatePassword(request.password());
 
+        // 检查用户名是否已存在
+        //MyBatis-Plus 的条件构造器语法，Wrappers：MyBatis-Plus 提供的工具类
         Long existing = userMapper.selectCount(
                 Wrappers.<User>lambdaQuery().eq(User::getUsername, username));
         if (existing != null && existing > 0) {
@@ -104,6 +109,8 @@ public class AuthService {
     }
 
     private static void validatePassword(String password) {
+        // 密码长度8-64位，且不超过72字节，为什么限制72字节，这是因为Spring Security 默认常用的密码加密
+        // 算法 BCrypt最多只处理 72 字节的输入。
         if (password == null || password.isBlank()
                 || password.length() < 8 || password.length() > 64
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
