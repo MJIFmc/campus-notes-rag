@@ -3,10 +3,10 @@
  * 所属层次：测试层（JUnit 测试）
  * 代码逻辑：
  * 1. 用 @Mock 隔离 UserMapper、PasswordEncoder、JwtService，@InjectMocks 注入待测 AuthService。
- * 2. 注册用例验证用户名首尾空格被裁剪、密码经 BCrypt 编码后落库、角色固定为 STUDENT，并用 ArgumentCaptor 断写入参。
+ * 2. 注册用例先统一打桩验证码通过，验证用户名首尾空格被裁剪、密码经 BCrypt 编码后落库、角色固定为 STUDENT，并用 ArgumentCaptor 断写入参；另有验证码不过时先于用户名检查失败的用例。
  * 3. 参数化用例覆盖保留用户名、非法用户名（空格、连字符、中文、脚本标签、过短）以及超 BCrypt 72 字节和全空白密码的拒绝。
  * 4. 注册用例还验证并发下 insert 抛 DuplicateKeyException 时被映射为 USERNAME_EXISTS，且查重命中后不再执行插入。
- * 5. 登录用例验证密码匹配后由 JwtService 生成令牌、返回 expiresIn 与不带用户名的 LoginUserResponse，用户不存在或密码错误统一抛 AUTH_FAILED。
+ * 5. 登录用例先打桩验证码通过，验证密码匹配后由 JwtService 生成令牌、返回 expiresIn 与不带用户名的 LoginUserResponse，用户不存在或密码错误统一抛 AUTH_FAILED，验证码不过抛 CAPTCHA_INVALID。
  * 6. me 用例验证按主键查询用户，用户已删除时抛 UNAUTHORIZED 而不是返回空对象。
  */
 package com.campus.notes.auth;
@@ -60,6 +60,7 @@ class AuthServiceTest {
 
     @Test
     void registerCreatesStudent() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectCount(any())).thenReturn(0L);
         when(passwordEncoder.encode("password123")).thenReturn("hashed-password");
         when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
@@ -68,7 +69,7 @@ class AuthServiceTest {
             return 1;
         });
 
-        UserResponse response = authService.register(new RegisterRequest("  alice  ", "password123"));
+        UserResponse response = authService.register(new RegisterRequest("  alice  ", "password123", "captcha-1", "9K7A"));
 
         assertThat(response.userId()).isEqualTo(9L);
         assertThat(response.username()).isEqualTo("alice");
@@ -82,9 +83,10 @@ class AuthServiceTest {
 
     @Test
     void registerRejectsExistingUsername() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectCount(any())).thenReturn(1L);
 
-        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", "password123")))
+        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", "password123", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USERNAME_EXISTS));
 
@@ -94,7 +96,8 @@ class AuthServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"admin", "Admin", "ROOT", "administrator", "system", "support", "moderator", "superadmin"})
     void registerRejectsReservedUsername(String username) {
-        assertThatThrownBy(() -> authService.register(new RegisterRequest(username, "password123")))
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        assertThatThrownBy(() -> authService.register(new RegisterRequest(username, "password123", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
 
@@ -104,7 +107,8 @@ class AuthServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"bad name", "bad-name", "名字abc", "<script>", "ab"})
     void registerRejectsInvalidUsername(String username) {
-        assertThatThrownBy(() -> authService.register(new RegisterRequest(username, "password123")))
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        assertThatThrownBy(() -> authService.register(new RegisterRequest(username, "password123", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
 
@@ -113,6 +117,7 @@ class AuthServiceTest {
 
     @Test
     void registerAcceptsUnderscoreUsername() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectCount(any())).thenReturn(0L);
         when(passwordEncoder.encode("password123")).thenReturn("hashed-password");
         when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
@@ -121,7 +126,7 @@ class AuthServiceTest {
             return 1;
         });
 
-        UserResponse response = authService.register(new RegisterRequest("alice_01", "password123"));
+        UserResponse response = authService.register(new RegisterRequest("alice_01", "password123", "captcha-1", "9K7A"));
 
         assertThat(response.userId()).isEqualTo(10L);
         assertThat(response.username()).isEqualTo("alice_01");
@@ -130,27 +135,30 @@ class AuthServiceTest {
 
     @Test
     void registerMapsDuplicateKeyException() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectCount(any())).thenReturn(0L);
         when(passwordEncoder.encode(anyString())).thenReturn("hashed-password");
         when(userMapper.insert(any(User.class))).thenThrow(new DuplicateKeyException("duplicate"));
 
-        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", "password123")))
+        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", "password123", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.USERNAME_EXISTS));
     }
 
     @Test
     void registerRejectsPasswordOverBcryptByteLimit() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         String password = "密".repeat(25);
 
-        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", password)))
+        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", password, "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
     }
 
     @Test
     void registerRejectsBlankPassword() {
-        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", "        ")))
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        assertThatThrownBy(() -> authService.register(new RegisterRequest("alice", "        ", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
     }
@@ -257,6 +265,20 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.me(new AuthUser(9L, "alice", "STUDENT")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHORIZED));
+    }
+
+    @Test
+    void registerRejectsInvalidCaptchaBeforeUsernameCheck() {
+        when(captchaService.verify("captcha-1", "ZZZZ")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.register(
+                new RegisterRequest("alice", "password123", "captcha-1", "ZZZZ")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.CAPTCHA_INVALID));
+
+        // 验证码不过就不查重、不落库，便宜的检查在前
+        verify(userMapper, never()).selectCount(any());
+        verify(userMapper, never()).insert(any(User.class));
     }
 
     private static User existingUser() {

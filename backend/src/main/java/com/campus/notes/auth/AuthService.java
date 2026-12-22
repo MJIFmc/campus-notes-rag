@@ -3,7 +3,7 @@
  * 所属层次：业务层（Service）
  * 代码逻辑：
  * 1. register 先用 UsernamePolicy.normalize 归一化用户名并校验密码长度与 UTF-8 字节数，再查询重名，存在则抛 USERNAME_EXISTS。
- * 2. register 把 PasswordEncoder 加密后的密码写入 User，角色固定为 STUDENT；并发插入冲突由 DuplicateKeyException 兜底转为 USERNAME_EXISTS。
+ * 2. register 先校验图像验证码（一次性消费，失败抛 CAPTCHA_INVALID），再把密码经 BCrypt 编码后写入 User，角色固定为 STUDENT；并发插入冲突由 DuplicateKeyException 兜底转为 USERNAME_EXISTS。
  * 3. login 先用 CaptchaService 校验图像验证码（一次性消费，失败抛 CAPTCHA_INVALID），再按用户名查询用户，用户不存在或密码不匹配统一抛 AUTH_FAILED，避免暴露用户名是否注册。
  * 4. passwordMatches 对超过 72 字节的密码直接判失败，并捕获 IllegalArgumentException 把异常哈希降级为认证失败而非 500。
  * 5. me 依据 AuthUser 的 userId 回查数据库，用户已被删除时抛 UNAUTHORIZED。
@@ -47,6 +47,10 @@ public class AuthService {
 
     // 用户注册
     public UserResponse register(RegisterRequest request) {
+        // 先校验验证码（一次性：无论对错都会作废），再执行用户名/密码注册逻辑
+        if (!captchaService.verify(request.captchaId(), request.captchaCode())) {
+            throw new BusinessException(ErrorCode.CAPTCHA_INVALID);
+        }
         // 获取用户名并且交给usernamepolicy进行用户名格式校验
         String username = UsernamePolicy.normalize(request.username());
         // 密码格式校验
