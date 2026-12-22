@@ -25,12 +25,12 @@
 
 | 项目 | 版本 | 许可证 | 地址 |
 |---|---|---|---|
-| Spring Boot | 3.5.6 | Apache-2.0 | https://github.com/spring-projects/spring-boot |
-| Spring Security | 6.5.5 | Apache-2.0 | https://github.com/spring-projects/spring-security |
+| Spring Boot | 3.5.16 | Apache-2.0 | https://github.com/spring-projects/spring-boot |
+| Spring Security | 6.5.11 | Apache-2.0 | https://github.com/spring-projects/spring-security |
 | MyBatis-Plus | 3.5.12 | Apache-2.0 | https://github.com/baomidou/mybatis-plus |
 | Flyway | 11.7.2 | Apache-2.0 | https://github.com/flyway/flyway |
 | JJWT | 0.12.6 | Apache-2.0 | https://github.com/jwtk/jjwt |
-| MySQL Connector/J | 9.4.0 | GPL-2.0 with FOSS exception | https://github.com/mysql/mysql-connector-j |
+| MySQL Connector/J | 9.7.0 | GPL-2.0 with FOSS exception | https://github.com/mysql/mysql-connector-j |
 | Lombok | 1.18.x | MIT | https://github.com/projectlombok/lombok |
 | MySQL Server | 8.0 | GPL-2.0 | https://github.com/mysql/mysql-server |
 
@@ -52,8 +52,8 @@
 | @vue/tsconfig | 0.9.1 | MIT | https://github.com/vuejs/tsconfig |
 | npm-run-all2 | 9.1.0 | MIT | https://github.com/bcomnes/npm-run-all2 |
 | Prettier | 3.9.6 | MIT | https://github.com/prettier/prettier |
-| Spring Boot Test | 3.5.6 | Apache-2.0 | https://github.com/spring-projects/spring-boot |
-| Spring Security Test | 6.5.5 | Apache-2.0 | https://github.com/spring-projects/spring-security |
+| Spring Boot Test | 3.5.16 | Apache-2.0 | https://github.com/spring-projects/spring-boot |
+| Spring Security Test | 6.5.11 | Apache-2.0 | https://github.com/spring-projects/spring-security |
 
 ## 说明
 
