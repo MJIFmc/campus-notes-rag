@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
     PARAM_INVALID(HttpStatus.BAD_REQUEST, "参数不合法"),
     AUTH_FAILED(HttpStatus.UNAUTHORIZED, "账号或密码错误"),
+    CAPTCHA_INVALID(HttpStatus.BAD_REQUEST, "验证码错误或已过期"),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "未登录或登录已过期"),
     FORBIDDEN(HttpStatus.FORBIDDEN, "没有权限"),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "资源不存在"),

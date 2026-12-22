@@ -2,13 +2,15 @@
  * 文件作用：暴露注册、登录与当前用户查询的 REST 接口，是认证模块对外的 HTTP 入口。
  * 所属层次：接口层（Controller）
  * 代码逻辑：
- * 1. 构造器注入 AuthService，控制器只做参数绑定与响应封装，不承载业务逻辑。
- * 2. register 用 @Valid 校验 RegisterRequest，成功后返回 201 CREATED 与 ApiResponse.ok 包裹的 UserResponse。
- * 3. login 接收 @Valid LoginRequest，透传 AuthService.login 返回令牌与用户信息的 AuthResponse。
- * 4. me 通过 @AuthenticationPrincipal 取过滤器写入的 AuthUser，为 null 时抛 BusinessException(UNAUTHORIZED) 兜底。
+ * 1. 构造器注入 AuthService 与 CaptchaService，控制器只做参数绑定与响应封装，不承载业务逻辑。
+ * 2. captcha 是公开接口：透传 CaptchaService.next() 返回 {captchaId, image}，并设置 Cache-Control: no-store 防止浏览器缓存旧验证码。
+ * 3. register 用 @Valid 校验 RegisterRequest，成功后返回 201 CREATED 与 ApiResponse.ok 包裹的 UserResponse。
+ * 4. login 接收 @Valid LoginRequest，透传 AuthService.login 返回令牌与用户信息的 AuthResponse。
+ * 5. me 通过 @AuthenticationPrincipal 取过滤器写入的 AuthUser，为 null 时抛 BusinessException(UNAUTHORIZED) 兜底。
  */
 package com.campus.notes.auth;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.campus.notes.auth.dto.AuthResponse;
+import com.campus.notes.auth.dto.CaptchaResponse;
 import com.campus.notes.auth.dto.LoginRequest;
 import com.campus.notes.auth.dto.RegisterRequest;
 import com.campus.notes.auth.dto.UserResponse;
@@ -34,8 +37,19 @@ public class AuthController {
 
     private final AuthService authService;
 
-    public AuthController(AuthService authService) {
+    private final CaptchaService captchaService;
+
+    public AuthController(AuthService authService, CaptchaService captchaService) {
         this.authService = authService;
+        this.captchaService = captchaService;
+    }
+
+    // 获取图像验证码（公开接口，no-store 防止缓存旧图）
+    @GetMapping("/captcha")
+    public ResponseEntity<ApiResponse<CaptchaResponse>> captcha() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(captchaService.next()));
     }
 
     // 注册

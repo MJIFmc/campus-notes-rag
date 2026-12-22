@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -35,6 +36,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.campus.notes.auth.dto.AuthResponse;
+import com.campus.notes.auth.dto.CaptchaResponse;
 import com.campus.notes.auth.dto.LoginUserResponse;
 import com.campus.notes.auth.dto.UserResponse;
 import com.campus.notes.common.BusinessException;
@@ -51,6 +53,9 @@ class AuthControllerTest {
 
     @MockitoBean
     AuthService authService;
+
+    @MockitoBean
+    CaptchaService captchaService;
 
     @AfterEach
     void clearSecurityContext() {
@@ -143,6 +148,20 @@ class AuthControllerTest {
                         .content("{\"username\":\"alice\",\"password\":\"wrong-pass\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH_FAILED"));
+    }
+
+    @Test
+    void captchaReturnsImageWithNoStoreHeader() throws Exception {
+        when(captchaService.next())
+                .thenReturn(new CaptchaResponse("captcha-1", "data:image/png;base64,QUJD"));
+
+        mockMvc.perform(get("/api/auth/captcha"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.captchaId").value("captcha-1"))
+                .andExpect(jsonPath("$.data.image").value("data:image/png;base64,QUJD"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
     }
 
     @Test

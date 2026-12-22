@@ -3,7 +3,7 @@
  * 所属层次：配置层（@Configuration/@ConfigurationProperties）
  * 代码逻辑：
  * 1. securityFilterChain() 构建过滤链：关闭 CSRF、启用默认 CORS、会话策略设为 STATELESS，避免产生服务端会话。
- * 2. 授权规则按顺序匹配：放行 OPTIONS 预检请求与 /api/auth/register、/api/auth/login、/error，其余 /api/** 要求已认证，未匹配请求一律 denyAll。
+ * 2. 授权规则按顺序匹配：放行 OPTIONS 预检请求与 /api/auth/register、/api/auth/login、/api/auth/captcha、/error，其余 /api/** 要求已认证，未匹配请求一律 denyAll。
  * 3. 异常处理分别挂载 RestAuthenticationEntryPoint（未认证返回 401）与 RestAccessDeniedHandler（无权限返回 403），二者复用 ObjectMapper 输出统一 JSON。
  * 4. 通过 addFilterBefore 把 JwtAuthenticationFilter 插到 UsernamePasswordAuthenticationFilter 之前，使其先解析 Bearer Token 并写入 SecurityContext。
  * 5. corsConfigurationSource() 读取 app.cors.allowed-origins 配置按逗号拆分白名单，限定请求方法、请求头并暴露 X-Request-Id 与 Content-Disposition，同时关闭凭证携带。
@@ -50,7 +50,7 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/register", "/api/auth/login", "/error").permitAll()
+                        .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/captcha", "/error").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(ex -> ex

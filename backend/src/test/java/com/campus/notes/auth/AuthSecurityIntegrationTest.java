@@ -64,6 +64,15 @@ class AuthSecurityIntegrationTest {
     }
 
     @Test
+    void captchaIsPublicAndReturnsPngChallenge() throws Exception {
+        mockMvc.perform(get("/api/auth/captcha"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.captchaId").isNotEmpty())
+                .andExpect(jsonPath("$.data.image").value(org.hamcrest.Matchers.startsWith("data:image/png;base64,")));
+    }
+
+    @Test
     void unmappedNonApiPathIsDeniedWithoutAuthentication() throws Exception {
         mockMvc.perform(get("/unlisted-public-path"))
                 .andExpect(status().isUnauthorized())
