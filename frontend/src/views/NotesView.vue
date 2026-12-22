@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import '@/utils/markdownConfig'
 import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Menu } from '@element-plus/icons-vue'
+import AppLayout from '@/components/AppLayout.vue'
 import NoteEditor from '@/components/NoteEditor.vue'
 import NoteExplorer from '@/components/NoteExplorer.vue'
-import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import { parseWikiTarget, resolveWikiTarget } from '@/utils/wikiLinks'
 
@@ -22,15 +23,12 @@ interface NoteDeletePayload {
   version: number
 }
 
-const auth = useAuthStore()
 const notes = useNotesStore()
-const router = useRouter()
 const route = useRoute()
 const saving = ref(false)
 const editorDirty = ref(false)
+const explorerOpen = ref(false)
 
-const username = computed(() => auth.user?.username ?? '')
-const role = computed(() => auth.user?.role ?? '')
 const selectedNoteId = computed(() => notes.selectedNote?.noteId ?? null)
 
 function toMessage(error: unknown): string {
@@ -97,11 +95,13 @@ async function confirmDiscardDirty(action: '切换' | '新建'): Promise<boolean
 async function handleNewNote() {
   if (!(await confirmDiscardDirty('新建'))) return
   await runNotesAction(() => notes.createNote())
+  explorerOpen.value = false
 }
 
 async function handleSelectNote(noteId: string) {
   if (!(await confirmDiscardDirty('切换'))) return
   await runNotesAction(() => notes.openNote(noteId))
+  explorerOpen.value = false
 }
 
 async function handleOpenWiki(target: string) {
@@ -221,33 +221,27 @@ async function handleCreateTag() {
   }
 }
 
-async function handleLogout() {
-  auth.logout()
-  await router.push({ name: 'login' })
-}
+const explorerProps = computed(() => ({
+  folders: notes.folders,
+  tags: notes.tags,
+  notes: notes.notes,
+  total: notes.total,
+  selectedFolderId: notes.folderId,
+  selectedTagId: notes.tagId,
+  selectedNoteId: selectedNoteId.value,
+  keyword: notes.keyword,
+  loading: notes.loading,
+}))
 
-function handleOpenGraph() {
-  router.push({ name: 'graph' })
-}
-
-function handleOpenAbout() {
-  router.push({ name: 'about' })
-}
-
-function handleOpenSearch() {
-  router.push({ name: 'search' })
-}
-
-function handleOpenChat() {
-  router.push({ name: 'chat' })
-}
-
-function handleOpenFiles() {
-  router.push({ name: 'files' })
-}
-
-function handleOpenSettings() {
-  router.push({ name: 'settings' })
+const explorerListeners = {
+  'reset-navigation': handleSelectAll,
+  'select-folder': handleSelectFolder,
+  'select-tag': handleSelectTag,
+  'select-note': handleSelectNote,
+  search: handleSearch,
+  'new-note': handleNewNote,
+  'create-folder': handleCreateFolder,
+  'create-tag': handleCreateTag,
 }
 
 onMounted(async () => {
@@ -274,70 +268,100 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="notes-workspace">
-    <NoteExplorer
-      :folders="notes.folders"
-      :tags="notes.tags"
-      :notes="notes.notes"
-      :total="notes.total"
-      :selected-folder-id="notes.folderId"
-      :selected-tag-id="notes.tagId"
-      :selected-note-id="selectedNoteId"
-      :keyword="notes.keyword"
-      :username="username"
-      :role="role"
-      :loading="notes.loading"
-      @reset-navigation="handleSelectAll"
-      @select-folder="handleSelectFolder"
-      @select-tag="handleSelectTag"
-      @select-note="handleSelectNote"
-      @search="handleSearch"
-      @new-note="handleNewNote"
-      @create-folder="handleCreateFolder"
-      @create-tag="handleCreateTag"
-      @open-graph="handleOpenGraph"
-      @open-about="handleOpenAbout"
-      @open-chat="handleOpenChat"
-      @open-search="handleOpenSearch"
-      @open-files="handleOpenFiles"
-      @open-settings="handleOpenSettings"
-      @logout="handleLogout"
-    />
+  <AppLayout fluid>
+    <div class="notes-workspace">
+      <aside class="explorer-panel">
+        <NoteExplorer v-bind="explorerProps" v-on="explorerListeners" />
+      </aside>
 
-    <section class="note-editor-panel">
-      <NoteEditor
-        :note="notes.selectedNote"
-        :folders="notes.folders"
-        :tags="notes.tags"
-        :saving="saving"
-        @save="handleSave"
-        @delete="handleDelete"
-        @open-note="handleSelectNote"
-        @open-wiki="handleOpenWiki"
-        @dirty-change="editorDirty = $event"
-      />
-    </section>
-  </div>
+      <section class="note-editor-panel">
+        <div class="mobile-explorer-bar">
+          <el-button size="small" :icon="Menu" @click="explorerOpen = true"> 笔记列表 </el-button>
+          <span class="mobile-current-note">
+            {{ notes.selectedNote?.title ?? '未选择笔记' }}
+          </span>
+        </div>
+        <NoteEditor
+          :note="notes.selectedNote"
+          :folders="notes.folders"
+          :tags="notes.tags"
+          :saving="saving"
+          @save="handleSave"
+          @delete="handleDelete"
+          @open-note="handleSelectNote"
+          @open-wiki="handleOpenWiki"
+          @dirty-change="editorDirty = $event"
+        />
+      </section>
+    </div>
+
+    <el-drawer
+      v-model="explorerOpen"
+      direction="ltr"
+      size="min(88vw, 340px)"
+      title="笔记库"
+      class="explorer-drawer"
+    >
+      <NoteExplorer v-bind="explorerProps" v-on="explorerListeners" />
+    </el-drawer>
+  </AppLayout>
 </template>
 
 <style scoped>
 .notes-workspace {
   display: flex;
-  height: 100vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
   background: var(--el-bg-color-page, #f5f7fa);
 }
 
-.note-explorer {
-  flex: 0 0 320px;
-  width: 320px;
-  border-right: 1px solid var(--el-border-color-lighter);
+.explorer-panel {
+  flex: 0 0 300px;
+  width: 300px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .note-editor-panel {
   display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--el-bg-color, #fff);
+}
+
+.mobile-explorer-bar {
+  display: none;
+  flex: 0 0 auto;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--el-bg-color, #fff);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.mobile-current-note {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-drawer :deep(.el-drawer__body) {
+  padding: 0;
+}
+
+@media (max-width: 900px) {
+  .explorer-panel {
+    display: none;
+  }
+
+  .mobile-explorer-bar {
+    display: flex;
+  }
 }
 </style>

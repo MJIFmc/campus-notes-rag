@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { defineComponent, h, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import ElementPlus from 'element-plus'
 import NotesView from '@/views/NotesView.vue'
 import { deleteNote as deleteNoteApi, listFolders, listNotes, listTags } from '@/api/notes'
 import { useNotesStore } from '@/stores/notes'
@@ -73,8 +74,6 @@ const NoteExplorerStub = defineComponent({
     selectedTagId: { type: String, default: null },
     selectedNoteId: { type: String, default: null },
     keyword: { type: String, default: '' },
-    username: { type: String, default: '' },
-    role: { type: String, default: '' },
     loading: { type: Boolean, default: false },
   },
   emits: [
@@ -86,13 +85,6 @@ const NoteExplorerStub = defineComponent({
     'new-note',
     'create-folder',
     'create-tag',
-    'open-graph',
-    'open-about',
-    'open-chat',
-    'open-search',
-    'open-files',
-    'open-settings',
-    'logout',
   ],
   render: () => h('div', { class: 'note-explorer-stub' }),
 })
@@ -102,7 +94,7 @@ let pinia: Pinia
 function mountView() {
   return mount(NotesView, {
     global: {
-      plugins: [pinia],
+      plugins: [pinia, ElementPlus],
       stubs: {
         NoteExplorer: NoteExplorerStub,
         NoteEditor: NoteEditorStub,

@@ -1,0 +1,47 @@
+/* Shared page shell and state styles used by routed views. */
+
+.page-shell {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1100px;
+  padding: 20px 24px 32px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.fluid-page-header {
+  flex: 0 0 auto;
+  padding: 16px 24px 12px;
+}
+
+.page-state {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  padding: 24px;
+  color: var(--el-text-color-secondary);
+  text-align: center;
+  background: var(--el-bg-color, #fff);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.page-state.is-error {
+  border-color: var(--el-color-danger-light-5);
+}
+
+@media (max-width: 640px) {
+  .page-shell {
+    padding: 12px 14px 24px;
+  }
+
+  .fluid-page-header {
+    padding: 12px 14px 8px;
+  }
+}

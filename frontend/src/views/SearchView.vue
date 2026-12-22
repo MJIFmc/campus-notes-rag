@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, Search, Setting } from '@element-plus/icons-vue'
+import { Search, Setting } from '@element-plus/icons-vue'
+import AppLayout from '@/components/AppLayout.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { searchNotes } from '@/api/rag'
 import type { RagSearchResult } from '@/api/rag'
 
@@ -68,143 +70,100 @@ function openResult(noteId: string) {
   router.push({ name: 'home', query: { note: noteId } })
 }
 
-function handleBack() {
-  router.push({ name: 'home' })
-}
-
 function handleOpenSettings() {
   router.push({ name: 'settings' })
 }
 </script>
 
 <template>
-  <div class="search-page">
-    <header class="search-header">
-      <el-button class="back-button" :icon="ArrowLeft" @click="handleBack">返回笔记</el-button>
-      <h1 class="search-title">语义搜索</h1>
-      <div class="header-actions">
-        <span v-if="resultCountText" class="result-count">{{ resultCountText }}</span>
-        <el-button link type="primary" :icon="Setting" @click="handleOpenSettings">设置</el-button>
-      </div>
-    </header>
-
-    <main class="search-body">
-      <el-card class="search-panel" shadow="never">
-        <div class="search-row">
-          <el-input
-            v-model="query"
-            class="query-input"
-            size="large"
-            placeholder="输入问题或关键词，例如：极限的定义"
-            clearable
-            @keydown.enter="handleSearchKeydown"
-          />
-          <el-select v-model="topK" class="topk-select" size="large" aria-label="返回结果数量">
-            <el-option :value="3" label="Top 3" />
-            <el-option :value="5" label="Top 5" />
-            <el-option :value="10" label="Top 10" />
-          </el-select>
-          <el-button
-            class="search-button"
-            type="primary"
-            size="large"
-            :icon="Search"
-            :loading="loading"
-            @click="runSearch"
+  <AppLayout>
+    <div class="page-shell">
+      <PageHeader title="语义搜索" :subtitle="resultCountText">
+        <template #actions>
+          <el-button link type="primary" :icon="Setting" @click="handleOpenSettings"
+            >设置</el-button
           >
-            搜索
-          </el-button>
-        </div>
-        <p class="search-tip">基于笔记片段的语义相似度检索，分数越高越相关。</p>
-      </el-card>
+        </template>
+      </PageHeader>
 
-      <section v-loading="loading" class="results-section">
-        <div v-if="errorMessage" class="result-state">
-          <el-empty :description="`搜索失败：${errorMessage}`">
-            <el-button type="primary" @click="runSearch">重试</el-button>
-          </el-empty>
-        </div>
-        <div v-else-if="!hasSearched" class="result-state">
-          <el-empty description="输入问题或关键词，开始语义搜索" />
-        </div>
-        <div v-else-if="results.length === 0" class="result-state">
-          <el-empty description="没有找到相关笔记片段，换个说法试试" />
-        </div>
-        <div v-else class="result-list">
-          <el-card
-            v-for="(item, index) in results"
-            :key="`${item.noteId}-${index}`"
-            class="result-card"
-            shadow="hover"
-            tabindex="0"
-            @click="openResult(item.noteId)"
-            @keydown.enter.self="openResult(item.noteId)"
-          >
-            <div class="result-card-header">
-              <span class="result-title">{{ item.title }}</span>
-              <el-tag class="score-tag" type="success" effect="plain">
-                {{ formatScore(item.score) }}
-              </el-tag>
-            </div>
-            <div v-if="item.heading" class="result-heading">{{ item.heading }}</div>
-            <p class="result-snippet">{{ item.content }}</p>
-            <div class="result-footer">
-              <el-button link type="primary" @click.stop="openResult(item.noteId)">
-                打开笔记
-              </el-button>
-            </div>
-          </el-card>
-        </div>
-      </section>
-    </main>
-  </div>
+      <main class="search-body">
+        <el-card class="search-panel" shadow="never">
+          <div class="search-row">
+            <el-input
+              v-model="query"
+              class="query-input"
+              size="large"
+              placeholder="输入问题或关键词，例如：极限的定义"
+              clearable
+              @keydown.enter="handleSearchKeydown"
+            />
+            <el-select v-model="topK" class="topk-select" size="large" aria-label="返回结果数量">
+              <el-option :value="3" label="Top 3" />
+              <el-option :value="5" label="Top 5" />
+              <el-option :value="10" label="Top 10" />
+            </el-select>
+            <el-button
+              class="search-button"
+              type="primary"
+              size="large"
+              :icon="Search"
+              :loading="loading"
+              @click="runSearch"
+            >
+              搜索
+            </el-button>
+          </div>
+          <p class="search-tip">基于笔记片段的语义相似度检索，分数越高越相关。</p>
+        </el-card>
+
+        <section v-loading="loading" class="results-section">
+          <div v-if="errorMessage" class="result-state page-state is-error">
+            <el-empty :description="`搜索失败：${errorMessage}`">
+              <el-button type="primary" @click="runSearch">重试</el-button>
+            </el-empty>
+          </div>
+          <div v-else-if="!hasSearched" class="result-state page-state">
+            <el-empty description="输入问题或关键词，开始语义搜索" />
+          </div>
+          <div v-else-if="results.length === 0" class="result-state page-state">
+            <el-empty description="没有找到相关笔记片段，换个说法试试" />
+          </div>
+          <div v-else class="result-list">
+            <el-card
+              v-for="(item, index) in results"
+              :key="`${item.noteId}-${index}`"
+              class="result-card"
+              shadow="hover"
+              tabindex="0"
+              @click="openResult(item.noteId)"
+              @keydown.enter.self="openResult(item.noteId)"
+            >
+              <div class="result-card-header">
+                <span class="result-title">{{ item.title }}</span>
+                <el-tag class="score-tag" type="success" effect="plain">
+                  {{ formatScore(item.score) }}
+                </el-tag>
+              </div>
+              <div v-if="item.heading" class="result-heading">{{ item.heading }}</div>
+              <p class="result-snippet">{{ item.content }}</p>
+              <div class="result-footer">
+                <el-button link type="primary" @click.stop="openResult(item.noteId)">
+                  打开笔记
+                </el-button>
+              </div>
+            </el-card>
+          </div>
+        </section>
+      </main>
+    </div>
+  </AppLayout>
 </template>
 
 <style scoped>
-.search-page {
-  min-height: 100vh;
-  color: var(--el-text-color-primary);
-  background: var(--el-bg-color-page, #f5f7fa);
-}
-
-.search-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  background: var(--el-bg-color, #fff);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.search-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
-}
-
-.result-count {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
 .search-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 900px;
-  padding: 24px;
-  margin: 0 auto;
 }
 
 .search-panel :deep(.el-card__body) {
@@ -317,16 +276,6 @@ function handleOpenSettings() {
 }
 
 @media (max-width: 640px) {
-  .search-header {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 16px;
-  }
-
-  .search-body {
-    padding: 16px;
-  }
-
   .search-row {
     flex-wrap: wrap;
   }
