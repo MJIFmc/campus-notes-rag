@@ -23,6 +23,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,7 +37,10 @@ import com.campus.notes.common.ErrorCode;
 import com.campus.notes.file.dto.FileDeleteResponse;
 import com.campus.notes.file.dto.FileDownload;
 import com.campus.notes.file.dto.FileListResponse;
+import com.campus.notes.file.dto.FileOrderRequest;
 import com.campus.notes.file.dto.FileResponse;
+
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/files")
@@ -81,6 +86,14 @@ public class FileController {
             @AuthenticationPrincipal AuthUser authUser,
             @PathVariable("fileId") Long fileId) {
         return ApiResponse.ok(fileStorageService.delete(currentUserId(authUser), fileId));
+    }
+
+    @PutMapping("/order")
+    public ApiResponse<FileListResponse> reorder(
+            @AuthenticationPrincipal AuthUser authUser,
+            @Valid @RequestBody FileOrderRequest request) {
+        return ApiResponse.ok(new FileListResponse(
+                fileStorageService.reorder(currentUserId(authUser), request.fileIds())));
     }
 
     private static MediaType parseMediaType(String value) {

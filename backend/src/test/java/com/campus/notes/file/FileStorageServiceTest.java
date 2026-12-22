@@ -25,10 +25,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +42,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
@@ -57,6 +64,13 @@ class FileStorageServiceTest {
 
     private FileStorageProperties properties;
     private FileStorageService fileStorageService;
+
+    @BeforeAll
+    static void initTableInfo() {
+        MapperBuilderAssistant assistant =
+                new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, FileAsset.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -87,6 +101,7 @@ class FileStorageServiceTest {
         assertThat(response.createdAt()).isNotNull();
         assertThat(asset.getStoredName()).endsWith(".md");
         UUID.fromString(asset.getStoredName().substring(0, asset.getStoredName().length() - 3));
+        assertThat(asset.getSortOrder()).isZero();
         assertThat(stored).exists();
         assertThat(Files.readString(stored)).isEqualTo("hello");
     }
@@ -159,6 +174,103 @@ class FileStorageServiceTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
 
         verifyNoInteractions(fileAssetMapper);
+    }
+
+    @Test
+    void uploadInsertsBeforeExistingSortOrder() {
+        FileAsset existing = asset("existing.txt");
+        existing.setSortOrder(5);
+        when(fileAssetMapper.selectList(any())).thenReturn(List.of(existing));
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "new.txt", "text/plain", new byte[] {1});
+
+        fileStorageService.upload(9L, file);
+
+        ArgumentCaptor<FileAsset> captor = ArgumentCaptor.forClass(FileAsset.class);
+        verify(fileAssetMapper).insert(captor.capture());
+        assertThat(captor.getValue().getSortOrder()).isEqualTo(4);
+    }
+
+    @Test
+    void listOrdersByUserSortOrderThenNewest() {
+        when(fileAssetMapper.selectList(any())).thenReturn(List.of(asset("notes.txt")));
+
+        fileStorageService.list(9L);
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        ArgumentCaptor<LambdaQueryWrapper<FileAsset>> captor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(fileAssetMapper).selectList(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertThat(sql).contains("user_id").contains("sort_order").contains("file_id");
+        assertThat(captor.getValue().getParamNameValuePairs().values()).contains(9L);
+    }
+
+    @Test
+    void reorderPersistsSubmittedOrderAndReturnsFilesInIt() {
+        FileAsset first = asset(1L, "one.txt");
+        first.setOriginalName("one.txt");
+        FileAsset second = asset(2L, "two.txt");
+        second.setOriginalName("two.txt");
+        FileAsset third = asset(3L, "three.txt");
+        third.setOriginalName("three.txt");
+        when(fileAssetMapper.selectList(any())).thenReturn(List.of(first, second, third));
+
+        List<FileResponse> ordered = fileStorageService.reorder(9L, List.of(3L, 1L, 2L));
+
+        assertThat(ordered).extracting(FileResponse::fileId).containsExactly(3L, 1L, 2L);
+        assertThat(ordered).extracting(FileResponse::name)
+                .containsExactly("three.txt", "one.txt", "two.txt");
+
+        ArgumentCaptor<FileAsset> captor = ArgumentCaptor.forClass(FileAsset.class);
+        verify(fileAssetMapper, org.mockito.Mockito.times(3)).updateById(captor.capture());
+        assertThat(captor.getAllValues())
+                .extracting(FileAsset::getFileId, FileAsset::getSortOrder)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(3L, 0),
+                        org.assertj.core.groups.Tuple.tuple(1L, 1),
+                        org.assertj.core.groups.Tuple.tuple(2L, 2));
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        ArgumentCaptor<LambdaQueryWrapper<FileAsset>> query =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(fileAssetMapper).selectList(query.capture());
+        assertThat(query.getValue().getSqlSegment()).contains("user_id").contains("FOR UPDATE");
+        assertThat(query.getValue().getParamNameValuePairs().values()).contains(9L);
+    }
+
+    @Test
+    void reorderRejectsDuplicateIdsBeforeTouchingStorage() {
+        assertThatThrownBy(() -> fileStorageService.reorder(9L, List.of(1L, 1L)))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("重复");
+                });
+        assertThatThrownBy(() -> fileStorageService.reorder(9L, List.of()))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+        assertThatThrownBy(() -> fileStorageService.reorder(9L, Arrays.asList(1L, null)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        verifyNoInteractions(fileAssetMapper);
+    }
+
+    @Test
+    void reorderRejectsMissingAndForeignIds() {
+        when(fileAssetMapper.selectList(any()))
+                .thenReturn(List.of(asset(1L, "one.txt"), asset(2L, "two.txt")));
+
+        assertThatThrownBy(() -> fileStorageService.reorder(9L, List.of(1L, 99L)))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.CONFLICT);
+                    assertThat(e.getMessage()).contains("刷新");
+                });
+        assertThatThrownBy(() -> fileStorageService.reorder(9L, List.of(1L)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.CONFLICT));
+
+        verify(fileAssetMapper, never()).updateById(any(FileAsset.class));
     }
 
     @Test
@@ -336,13 +448,18 @@ class FileStorageServiceTest {
     }
 
     private static FileAsset asset(String storedName) {
+        return asset(12L, storedName);
+    }
+
+    private static FileAsset asset(Long fileId, String storedName) {
         FileAsset asset = new FileAsset();
-        asset.setFileId(12L);
+        asset.setFileId(fileId);
         asset.setUserId(9L);
         asset.setOriginalName("notes.txt");
         asset.setStoredName(storedName);
         asset.setContentType("text/plain");
         asset.setSizeBytes(7L);
+        asset.setSortOrder(0);
         asset.setCreatedAt(LocalDateTime.now());
         return asset;
     }
