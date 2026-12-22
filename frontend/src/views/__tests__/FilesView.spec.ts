@@ -54,7 +54,12 @@ const files: FileAsset[] = [
 
 function mountView() {
   return mount(FilesView, {
-    global: { plugins: [ElementPlus] },
+    global: {
+      plugins: [ElementPlus],
+      stubs: {
+        AppLayout: { template: '<div><slot /></div>' },
+      },
+    },
   })
 }
 
