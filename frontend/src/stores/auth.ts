@@ -64,8 +64,13 @@ export const useAuthStore = defineStore('auth', () => {
     await fetchMe()
   }
 
-  async function register(username: string, password: string) {
-    await api.post<CurrentUser>('/auth/register', { username, password })
+  async function register(username: string, password: string, captchaId: string, captchaCode: string) {
+    await api.post<CurrentUser>('/auth/register', {
+      username,
+      password,
+      captchaId,
+      captchaCode,
+    })
   }
 
   function logout() {
