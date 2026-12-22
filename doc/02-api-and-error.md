@@ -193,11 +193,13 @@ curl -s http://localhost:8080/api/auth/captcha
 |---|---|---|---|
 | `username` | string | 是 | 3–50 位，只能字母、数字、下划线；`admin`、`administrator`、`root`、`system`、`support`、`moderator`、`superadmin` 不可用 |
 | `password` | string | 是 | 8–64 位；UTF-8 字节数不能超过 72（BCrypt 限制） |
+| `captchaId` | string | 是 | `GET /api/auth/captcha` 返回的验证码标识，长度 ≤64 |
+| `captchaCode` | string | 是 | 用户输入的验证码，4 位（大小写不敏感） |
 
 ```bash
 curl -s -X POST http://localhost:8080/api/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"username":"alice_2026","password":"passw0rd123"}'
+  -d '{"username":"alice_2026","password":"passw0rd123","captchaId":"<captchaId>","captchaCode":"9K7A"}'
 ```
 
 成功（HTTP 201）：
@@ -215,10 +217,13 @@ curl -s -X POST http://localhost:8080/api/auth/register \
 
 | 场景 | HTTP | code | message |
 |---|---|---|---|
+| 验证码错误/过期/已用过 | 400 | `CAPTCHA_INVALID` | 验证码错误或已过期 |
 | 用户名已存在 | 409 | `USERNAME_EXISTS` | 用户名已存在 |
 | 用户名格式不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
 | 用户名是保留名 | 400 | `PARAM_INVALID` | 该用户名不可用 |
 | 密码长度不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
+
+注意：与登录一样，验证码是一次性的，**任何注册失败（包括用户名冲突）都会作废当前 `captchaId`**，前端在失败后自动重新获取验证码。
 
 ### 4.3 登录
 
