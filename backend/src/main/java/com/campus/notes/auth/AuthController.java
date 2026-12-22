@@ -2,10 +2,10 @@
  * 文件作用：暴露注册、登录与当前用户查询的 REST 接口，是认证模块对外的 HTTP 入口。
  * 所属层次：接口层（Controller）
  * 代码逻辑：
- * 1. 构造器注入 AuthService 与 CaptchaService，控制器只做参数绑定与响应封装，不承载业务逻辑。
- * 2. captcha 是公开接口：透传 CaptchaService.next() 返回 {captchaId, image}，并设置 Cache-Control: no-store 防止浏览器缓存旧验证码。
- * 3. register 用 @Valid 校验 RegisterRequest，成功后返回 201 CREATED 与 ApiResponse.ok 包裹的 UserResponse。
- * 4. login 接收 @Valid LoginRequest，透传 AuthService.login 返回令牌与用户信息的 AuthResponse。
+ * 1. 构造器注入 AuthService、CaptchaService 与 RateLimitService，控制器负责限流判定与参数绑定，不承载业务逻辑。
+ * 2. captcha 是公开接口：按来源 IP 限流后透传 CaptchaService.next() 返回 {captchaId, image}，并设置 Cache-Control: no-store 防止浏览器缓存旧验证码。
+ * 3. register 用 @Valid 校验 RegisterRequest，先按来源 IP 限流再透传 AuthService.register，成功后返回 201 CREATED。
+ * 4. login 接收 @Valid LoginRequest，先按用户名限流（防暴力猜密码）再透传 AuthService.login 返回令牌与用户信息。
  * 5. me 通过 @AuthenticationPrincipal 取过滤器写入的 AuthUser，为 null 时抛 BusinessException(UNAUTHORIZED) 兜底。
  */
 package com.campus.notes.auth;
@@ -27,8 +27,11 @@ import com.campus.notes.auth.dto.RegisterRequest;
 import com.campus.notes.auth.dto.UserResponse;
 import com.campus.notes.common.ApiResponse;
 import com.campus.notes.common.BusinessException;
+import com.campus.notes.common.ClientIpResolver;
 import com.campus.notes.common.ErrorCode;
+import com.campus.notes.common.RateLimitService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 @RestController
@@ -39,14 +42,19 @@ public class AuthController {
 
     private final CaptchaService captchaService;
 
-    public AuthController(AuthService authService, CaptchaService captchaService) {
+    private final RateLimitService rateLimitService;
+
+    public AuthController(AuthService authService, CaptchaService captchaService,
+                          RateLimitService rateLimitService) {
         this.authService = authService;
         this.captchaService = captchaService;
+        this.rateLimitService = rateLimitService;
     }
 
-    // 获取图像验证码（公开接口，no-store 防止缓存旧图）
+    // 获取图像验证码（公开接口，no-store 防止缓存旧图；按来源 IP 限流防刷）
     @GetMapping("/captcha")
-    public ResponseEntity<ApiResponse<CaptchaResponse>> captcha() {
+    public ResponseEntity<ApiResponse<CaptchaResponse>> captcha(HttpServletRequest request) {
+        requireCaptchaQuota(request);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(captchaService.next()));
@@ -59,16 +67,27 @@ public class AuthController {
     // 包），用来完整地表示一个 HTTP 响应。包含响应头、响应体、状态码等信息。
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<UserResponse>> register(
-            @Valid @RequestBody RegisterRequest request) {
+            HttpServletRequest request,
+            @Valid @RequestBody RegisterRequest body) {
+        // 按来源 IP 限流（注册前先做便宜的检查），防批量灌号
+        if (!rateLimitService.tryAcquire("register:" + ClientIpResolver.resolve(request),
+                RateLimitService.Action.REGISTER)) {
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "注册请求过于频繁，请稍后重试");
+        }
         //一版return不用设置响应头，spb会自动设置标准响应头，只有在需要传令牌、文件等特殊情况才需要自己设置
         //设置状态码为201，201 Created：专门表示“请求成功，并且服务器新建了一个持久化资源”。
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok(authService.register(request)));
+                .body(ApiResponse.ok(authService.register(body)));
     }
 
     // 登录
     @PostMapping("/login")
     public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+        // 按用户名限流（验证码之前），防在线暴力猜密码；同一用户名 1 分钟内最多 10 次尝试
+        if (!rateLimitService.tryAcquire("login:" + request.username(),
+                RateLimitService.Action.LOGIN)) {
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "登录请求过于频繁，请稍后重试");
+        }
         return ApiResponse.ok(authService.login(request));
     }
 
@@ -82,5 +101,13 @@ public class AuthController {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
         return ApiResponse.ok(authService.me(authUser));
+    }
+
+    // 验证码接口的按 IP 限流：图像生成有一定 CPU 成本，防止被脚本刷爆
+    private void requireCaptchaQuota(HttpServletRequest request) {
+        if (!rateLimitService.tryAcquire("captcha:" + ClientIpResolver.resolve(request),
+                RateLimitService.Action.CAPTCHA)) {
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "验证码请求过于频繁，请稍后重试");
+        }
     }
 }
