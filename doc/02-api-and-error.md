@@ -224,10 +224,19 @@ curl -s -X POST http://localhost:8080/api/auth/register \
 
 `POST /api/auth/login`（公开）
 
+请求体：
+
+| 字段 | 类型 | 必填 | 约束 |
+|---|---|---|---|
+| `username` | string | 是 | 3–50 位 |
+| `password` | string | 是 | 8–64 位 |
+| `captchaId` | string | 是 | `GET /api/auth/captcha` 返回的验证码标识，长度 ≤64 |
+| `captchaCode` | string | 是 | 用户输入的验证码，4 位（大小写不敏感） |
+
 ```bash
 curl -s -X POST http://localhost:8080/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"alice_2026","password":"passw0rd123"}'
+  -d '{"username":"alice_2026","password":"passw0rd123","captchaId":"<captchaId>","captchaCode":"9K7A"}'
 ```
 
 成功（HTTP 200）：
@@ -251,8 +260,11 @@ curl -s -X POST http://localhost:8080/api/auth/login \
 
 | 场景 | HTTP | code | message |
 |---|---|---|---|
+| 验证码错误/过期/已用过 | 400 | `CAPTCHA_INVALID` | 验证码错误或已过期 |
 | 账号不存在或密码错误 | 401 | `AUTH_FAILED` | 账号或密码错误 |
 | 参数为空/长度不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
+
+注意：验证码是一次性的，**任何登录失败（包括密码错误）都会作废当前 `captchaId`**，前端在失败后自动重新获取验证码。
 
 ### 4.4 当前用户
 
