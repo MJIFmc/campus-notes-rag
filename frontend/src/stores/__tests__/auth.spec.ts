@@ -53,8 +53,14 @@ describe('auth store', () => {
     vi.mocked(api.get).mockResolvedValue({ userId: '9', username: 'alice', role: 'STUDENT' } as never)
 
     const auth = useAuthStore()
-    await auth.login('alice', '12345678')
+    await auth.login('alice', '12345678', 'captcha-1', '9K7A')
 
+    expect(api.post).toHaveBeenCalledWith('/auth/login', {
+      username: 'alice',
+      password: '12345678',
+      captchaId: 'captcha-1',
+      captchaCode: '9K7A',
+    })
     expect(auth.token).toBe('new-token')
     expect(localStorage.getItem(TOKEN_KEY)).toBe('new-token')
     expect(auth.user?.username).toBe('alice')
