@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
+import CaptchaField from '@/components/CaptchaField.vue'
 import { useAuthStore } from '@/stores/auth'
 import { usernamePolicyError } from '@/utils/usernamePolicy'
 
@@ -10,14 +11,23 @@ interface RegisterForm {
   username: string
   password: string
   confirmPassword: string
+  captchaId: string
+  captchaCode: string
 }
 
 const auth = useAuthStore()
 const router = useRouter()
 
 const formRef = ref<FormInstance>()
+const captchaFieldRef = ref<InstanceType<typeof CaptchaField>>()
 const submitting = ref(false)
-const form = reactive<RegisterForm>({ username: '', password: '', confirmPassword: '' })
+const form = reactive<RegisterForm>({
+  username: '',
+  password: '',
+  confirmPassword: '',
+  captchaId: '',
+  captchaCode: '',
+})
 
 function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).length
@@ -62,6 +72,7 @@ const rules: FormRules<RegisterForm> = {
       trigger: 'blur',
     },
   ],
+  captchaCode: [{ required: true, message: '请输入验证码', trigger: 'blur' }],
 }
 
 // Keep submit gated even if el-form validation is unavailable at runtime.
@@ -71,6 +82,7 @@ function firstValidationError(): string | null {
   if (form.password.length < 8 || form.password.length > 64) return '密码长度需为 8-64 个字符'
   if (utf8ByteLength(form.password) > 72) return '密码过长（UTF-8 编码不能超过 72 字节）'
   if (form.confirmPassword !== form.password) return '两次输入的密码不一致'
+  if (!form.captchaCode) return '请输入验证码'
   return null
 }
 
@@ -85,11 +97,13 @@ async function handleSubmit() {
 
   submitting.value = true
   try {
-    await auth.register(form.username.trim(), form.password)
+    await auth.register(form.username.trim(), form.password, form.captchaId, form.captchaCode)
     ElMessage.success('注册成功，请登录')
     await router.push({ name: 'login' })
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '注册失败')
+    // 验证码是一次性的：注册失败（无论验证码错还是用户名冲突）后当前 captchaId 已作废，必须换新图
+    await captchaFieldRef.value?.refresh()
   } finally {
     submitting.value = false
   }
@@ -132,6 +146,13 @@ async function handleSubmit() {
             show-password
             placeholder="请再次输入密码"
             autocomplete="new-password"
+          />
+        </el-form-item>
+        <el-form-item label="验证码" prop="captchaCode">
+          <CaptchaField
+            ref="captchaFieldRef"
+            v-model="form.captchaCode"
+            v-model:captcha-id="form.captchaId"
           />
         </el-form-item>
         <el-form-item>

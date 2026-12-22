@@ -36,17 +36,18 @@ const devDependencies: Dependency[] = [
   { name: '@vue/tsconfig', version: '0.9.1', license: 'MIT', url: 'https://github.com/vuejs/tsconfig' },
   { name: 'npm-run-all2', version: '9.1.0', license: 'MIT', url: 'https://github.com/bcomnes/npm-run-all2' },
   { name: 'Prettier', version: '3.9.6', license: 'MIT', url: 'https://github.com/prettier/prettier' },
-  { name: 'Spring Boot Test', version: '3.5.6', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-boot' },
-  { name: 'Spring Security Test', version: '6.5.5', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-security' },
+  { name: 'Spring Boot Test', version: '3.5.16', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-boot' },
+  { name: 'Spring Security Test', version: '6.5.11', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-security' },
 ]
 
 const backendDependencies: Dependency[] = [
-  { name: 'Spring Boot', version: '3.5.6', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-boot' },
-  { name: 'Spring Security', version: '6.5.5', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-security' },
+  { name: 'Spring Boot', version: '3.5.16', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-boot' },
+  { name: 'Spring Security', version: '6.5.11', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-security' },
+  { name: 'EasyCaptcha', version: '1.6.2', license: 'Apache-2.0', url: 'https://github.com/whvcse/EasyCaptcha' },
   { name: 'MyBatis-Plus', version: '3.5.12', license: 'Apache-2.0', url: 'https://github.com/baomidou/mybatis-plus' },
   { name: 'Flyway', version: '11.7.2', license: 'Apache-2.0', url: 'https://github.com/flyway/flyway' },
   { name: 'JJWT', version: '0.12.6', license: 'Apache-2.0', url: 'https://github.com/jwtk/jjwt' },
-  { name: 'MySQL Connector/J', version: '9.4.0', license: 'GPL-2.0 with FOSS exception', url: 'https://github.com/mysql/mysql-connector-j' },
+  { name: 'MySQL Connector/J', version: '9.7.0', license: 'GPL-2.0 with FOSS exception', url: 'https://github.com/mysql/mysql-connector-j' },
   { name: 'Lombok', version: '1.18.x', license: 'MIT', url: 'https://github.com/projectlombok/lombok' },
   { name: 'MySQL Server', version: '8.0', license: 'GPL-2.0', url: 'https://github.com/mysql/mysql-server' },
 ]

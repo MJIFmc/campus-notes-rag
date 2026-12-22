@@ -129,32 +129,61 @@
 |---|---|---|---|---|---|
 | 1 | POST | `/api/auth/register` | 否 | 201 | 注册 |
 | 2 | POST | `/api/auth/login` | 否 | 200 | 登录，返回 token |
-| 3 | GET | `/api/auth/me` | 是 | 200 | 当前登录用户 |
-| 4 | GET | `/api/notes` | 是 | 200 | 笔记分页列表/搜索 |
-| 5 | POST | `/api/notes` | 是 | 201 | 新建笔记 |
-| 6 | GET | `/api/notes/{noteId}` | 是 | 200 | 笔记详情（含标签、双链） |
-| 7 | PUT | `/api/notes/{noteId}` | 是 | 200 | 更新笔记（乐观锁） |
-| 8 | DELETE | `/api/notes/{noteId}?version=N` | 是 | 200 | 软删除笔记 |
-| 9 | GET | `/api/folders` | 是 | 200 | 文件夹列表 |
-| 10 | POST | `/api/folders` | 是 | 201 | 新建文件夹 |
-| 11 | GET | `/api/tags` | 是 | 200 | 标签列表 |
-| 12 | POST | `/api/tags` | 是 | 201 | 新建标签 |
-| 13 | GET | `/api/graph` | 是 | 200 | 知识图谱节点与边 |
-| 14 | GET | `/api/rag/search?query=&topK=` | 是 | 200 | 语义检索 |
-| 15 | GET | `/api/rag/settings` | 是 | 200 | 索引配置与状态统计 |
-| 16 | POST | `/api/rag/reindex` | 是 | 200 | 重建当前用户全部索引 |
-| 17 | POST | `/api/ai/chat` | 是 | 200 | AI 问答 |
-| 18 | GET | `/api/ai/settings` | 是 | 200 | AI 配置与是否已配 Key |
-| 19 | GET | `/api/files` | 是 | 200 | 资料列表 |
-| 20 | POST | `/api/files` | 是 | 201 | 上传资料（multipart） |
-| 21 | GET | `/api/files/{fileId}/download` | 是 | 200 | 下载文件（二进制） |
-| 22 | DELETE | `/api/files/{fileId}` | 是 | 200 | 删除资料 |
+| 3 | GET | `/api/auth/captcha` | 否 | 200 | 获取图像验证码 |
+| 4 | GET | `/api/auth/me` | 是 | 200 | 当前登录用户 |
+| 5 | GET | `/api/notes` | 是 | 200 | 笔记分页列表/搜索 |
+| 6 | POST | `/api/notes` | 是 | 201 | 新建笔记 |
+| 7 | GET | `/api/notes/{noteId}` | 是 | 200 | 笔记详情（含标签、双链） |
+| 8 | PUT | `/api/notes/{noteId}` | 是 | 200 | 更新笔记（乐观锁） |
+| 9 | DELETE | `/api/notes/{noteId}?version=N` | 是 | 200 | 软删除笔记 |
+| 10 | GET | `/api/folders` | 是 | 200 | 文件夹列表 |
+| 11 | POST | `/api/folders` | 是 | 201 | 新建文件夹 |
+| 12 | GET | `/api/tags` | 是 | 200 | 标签列表 |
+| 13 | POST | `/api/tags` | 是 | 201 | 新建标签 |
+| 14 | GET | `/api/graph` | 是 | 200 | 知识图谱节点与边 |
+| 15 | GET | `/api/rag/search?query=&topK=` | 是 | 200 | 语义检索 |
+| 16 | GET | `/api/rag/settings` | 是 | 200 | 索引配置与状态统计 |
+| 17 | POST | `/api/rag/reindex` | 是 | 200 | 重建当前用户全部索引 |
+| 18 | POST | `/api/ai/chat` | 是 | 200 | AI 问答 |
+| 19 | GET | `/api/ai/settings` | 是 | 200 | AI 配置与是否已配 Key |
+| 20 | GET | `/api/files` | 是 | 200 | 资料列表 |
+| 21 | POST | `/api/files` | 是 | 201 | 上传资料（multipart） |
+| 22 | GET | `/api/files/{fileId}/download` | 是 | 200 | 下载文件（二进制） |
+| 23 | DELETE | `/api/files/{fileId}` | 是 | 200 | 删除资料 |
 
-鉴权规则：未认证访问 `/api/**` 返回 401 `UNAUTHORIZED`；未认证访问非 `/api` 路径同样返回 401；只有 `/api/auth/register`、`/api/auth/login`、`/error` 和 `OPTIONS` 预检是公开的。
+鉴权规则：未认证访问 `/api/**` 返回 401 `UNAUTHORIZED`；未认证访问非 `/api` 路径同样返回 401；只有 `/api/auth/register`、`/api/auth/login`、`/api/auth/captcha`、`/error` 和 `OPTIONS` 预检是公开的。
 
 ## 4. 认证接口
 
-### 4.1 注册
+### 4.1 获取验证码
+
+`GET /api/auth/captcha`（公开，`Cache-Control: no-store`）
+
+```bash
+curl -s http://localhost:8080/api/auth/captcha
+```
+
+成功（HTTP 200）：
+
+```json
+{
+  "code": "OK",
+  "message": "成功",
+  "data": {
+    "captchaId": "9f2b8b3e-1c4d-4e5f-a6b7-...",
+    "image": "data:image/png;base64,iVBORw0KGgo..."
+  },
+  "requestId": "...."
+}
+```
+
+说明：
+
+- `image` 是 PNG 的 base64 data URI，前端直接作为 `<img src>` 使用；图片内容为 4 位字符，字符集为 `2–9` 与 `A–Z`（已剔除 `0/1/I/L/O` 易混淆字符），输入时大小写不敏感。
+- 验证码 5 分钟有效，**一次性**：无论校验成功或失败，`captchaId` 立即作废；登录/注册失败后必须重新获取。
+- 答案只存服务端内存，响应里不返回；该接口有按 IP 的获取频率限制（见第 12 节）。
+
+### 4.2 注册
 
 `POST /api/auth/register`（公开）
 
@@ -164,11 +193,13 @@
 |---|---|---|---|
 | `username` | string | 是 | 3–50 位，只能字母、数字、下划线；`admin`、`administrator`、`root`、`system`、`support`、`moderator`、`superadmin` 不可用 |
 | `password` | string | 是 | 8–64 位；UTF-8 字节数不能超过 72（BCrypt 限制） |
+| `captchaId` | string | 是 | `GET /api/auth/captcha` 返回的验证码标识，长度 ≤64 |
+| `captchaCode` | string | 是 | 用户输入的验证码，4 位（大小写不敏感） |
 
 ```bash
 curl -s -X POST http://localhost:8080/api/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"username":"alice_2026","password":"passw0rd123"}'
+  -d '{"username":"alice_2026","password":"passw0rd123","captchaId":"<captchaId>","captchaCode":"9K7A"}'
 ```
 
 成功（HTTP 201）：
@@ -186,19 +217,31 @@ curl -s -X POST http://localhost:8080/api/auth/register \
 
 | 场景 | HTTP | code | message |
 |---|---|---|---|
+| 验证码错误/过期/已用过 | 400 | `CAPTCHA_INVALID` | 验证码错误或已过期 |
 | 用户名已存在 | 409 | `USERNAME_EXISTS` | 用户名已存在 |
 | 用户名格式不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
 | 用户名是保留名 | 400 | `PARAM_INVALID` | 该用户名不可用 |
 | 密码长度不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
 
-### 4.2 登录
+注意：与登录一样，验证码是一次性的，**任何注册失败（包括用户名冲突）都会作废当前 `captchaId`**，前端在失败后自动重新获取验证码。
+
+### 4.3 登录
 
 `POST /api/auth/login`（公开）
+
+请求体：
+
+| 字段 | 类型 | 必填 | 约束 |
+|---|---|---|---|
+| `username` | string | 是 | 3–50 位 |
+| `password` | string | 是 | 8–64 位 |
+| `captchaId` | string | 是 | `GET /api/auth/captcha` 返回的验证码标识，长度 ≤64 |
+| `captchaCode` | string | 是 | 用户输入的验证码，4 位（大小写不敏感） |
 
 ```bash
 curl -s -X POST http://localhost:8080/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"alice_2026","password":"passw0rd123"}'
+  -d '{"username":"alice_2026","password":"passw0rd123","captchaId":"<captchaId>","captchaCode":"9K7A"}'
 ```
 
 成功（HTTP 200）：
@@ -222,10 +265,13 @@ curl -s -X POST http://localhost:8080/api/auth/login \
 
 | 场景 | HTTP | code | message |
 |---|---|---|---|
+| 验证码错误/过期/已用过 | 400 | `CAPTCHA_INVALID` | 验证码错误或已过期 |
 | 账号不存在或密码错误 | 401 | `AUTH_FAILED` | 账号或密码错误 |
 | 参数为空/长度不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
 
-### 4.3 当前用户
+注意：验证码是一次性的，**任何登录失败（包括密码错误）都会作废当前 `captchaId`**，前端在失败后自动重新获取验证码。
+
+### 4.4 当前用户
 
 `GET /api/auth/me`
 
@@ -676,6 +722,7 @@ curl -s -X POST http://localhost:8080/api/files \
 |---|---|---|---|---|
 | `PARAM_INVALID` | 400 | 参数不合法 | 字段校验失败、JSON 格式错误、缺参数、`page/pageSize` 越界、文件类型/大小/配额不合法、媒体类型不支持 | 看 `message` 里的字段名；检查 Content-Type 和 JSON 结构 |
 | `AUTH_FAILED` | 401 | 账号或密码错误 | 登录时用户不存在或密码错 | 确认账号密码；不区分“用户不存在”是故意的 |
+| `CAPTCHA_INVALID` | 400 | 验证码错误或已过期 | 登录/注册的验证码不对、过期或已被使用（一次性） | 重新获取验证码再提交；失败后旧 `captchaId` 必然作废 |
 | `UNAUTHORIZED` | 401 | 未登录或登录已过期 | 没带 token、token 过期/签名不对、JWT_SECRET 改过 | 重新登录；检查 `Authorization` 头格式 `Bearer <token>` |
 | `FORBIDDEN` | 403 | 没有权限 | 已认证但访问被拒绝的路径 | 检查路径和方法；普通用户没有管理员接口 |
 | `RESOURCE_NOT_FOUND` | 404 | 资源不存在 | ID 不存在、资源不属于当前用户、笔记已删除、磁盘文件缺失 | 不要用别的账号的 ID 测试；确认资源没被删 |
@@ -697,6 +744,9 @@ curl -s -X POST http://localhost:8080/api/files \
 
 | 操作 | 限制 | 维度 | 超限响应 |
 |---|---|---|---|
+| 登录 | 10 次/分钟 | 每用户名 | 429“登录请求过于频繁，请稍后重试” |
+| 注册 | 10 次/小时 | 每来源 IP | 429“注册请求过于频繁，请稍后重试” |
+| 获取验证码 | 30 次/分钟 | 每来源 IP | 429“验证码请求过于频繁，请稍后重试” |
 | AI 问答 | 10 次/分钟 | 每用户 | 429“AI 问答请求过于频繁，请稍后再试” |
 | 语义检索 | 30 次/分钟 | 每用户 | 429“检索请求过于频繁，请稍后再试” |
 | 重建索引 | 1 次/5 分钟 | 每用户 | 429“重建索引过于频繁，请 5 分钟后再试” |
@@ -705,6 +755,8 @@ curl -s -X POST http://localhost:8080/api/files \
 | 笔记标签 | 20 个 | 每篇笔记 | 400 `PARAM_INVALID` |
 
 限流是内存固定窗口计数，**只在单实例内有效**，重启后清零；多实例部署时会各自计数。
+
+登录/注册/验证码按来源 IP 限流时，IP 解析优先级为 `X-Real-IP` → `X-Forwarded-For` 首跳 → 直连地址。生产环境 Nginx 会用 `proxy_set_header X-Real-IP $remote_addr` 覆盖该头，客户端无法伪造；后端只监听 `127.0.0.1` 且位于 Nginx 之后，伪造 `X-Forwarded-For` 首跳绕过限流在生产无效（仅在本地直连后端开发时可能遇到）。
 
 ## 13. 字段约束汇总
 

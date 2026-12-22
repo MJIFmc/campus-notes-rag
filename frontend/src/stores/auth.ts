@@ -53,14 +53,24 @@ export const useAuthStore = defineStore('auth', () => {
     return initializePromise
   }
 
-  async function login(username: string, password: string) {
-    const result = await api.post<LoginResponse>('/auth/login', { username, password })
+  async function login(username: string, password: string, captchaId: string, captchaCode: string) {
+    const result = await api.post<LoginResponse>('/auth/login', {
+      username,
+      password,
+      captchaId,
+      captchaCode,
+    })
     setToken(result.accessToken)
     await fetchMe()
   }
 
-  async function register(username: string, password: string) {
-    await api.post<CurrentUser>('/auth/register', { username, password })
+  async function register(username: string, password: string, captchaId: string, captchaCode: string) {
+    await api.post<CurrentUser>('/auth/register', {
+      username,
+      password,
+      captchaId,
+      captchaCode,
+    })
   }
 
   function logout() {

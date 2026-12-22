@@ -5,23 +5,31 @@
  * 1. 用 @WebMvcTest(AuthController.class) 只加载 MVC 切片，AuthService 由 @MockitoBean 打桩，并 @Import 全局异常处理器。
  * 2. @AutoConfigureMockMvc(addFilters = false) 关闭安全过滤器链，认证信息改由 authentication() 请求后处理器与 TestSecurityContextHolder 直接注入。
  * 3. 覆盖正常路径：注册返回 201 且 userId 序列化为字符串，登录返回 accessToken 且用户信息不含 username。
- * 4. 覆盖参数校验失败（用户名过短、非法字符、缺字段、畸形 JSON）、用户名重复 409、密码错误 401 等异常映射。
- * 5. me 接口用例手工向 TestSecurityContextHolder 写入认证，使 @AuthenticationPrincipal 能解析出当前用户。
- * 6. 每个用例后清空 TestSecurityContextHolder，防止安全上下文在测试间泄漏。
+ * 4. 覆盖验证码端点（200 + no-store + 契约字段）、登录/注册缺验证码字段 400 与 CAPTCHA_INVALID 映射。
+ * 5. 覆盖认证限流：登录/注册/验证码超限返回 429 TOO_MANY_REQUESTS 且不再进入业务层；验证码限流键带来源 IP。
+ * 6. me 接口用例手工向 TestSecurityContextHolder 写入认证，使 @AuthenticationPrincipal 能解析出当前用户。
+ * 7. 每个用例后清空 TestSecurityContextHolder，防止安全上下文在测试间泄漏。
  */
 package com.campus.notes.auth;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -35,11 +43,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.campus.notes.auth.dto.AuthResponse;
+import com.campus.notes.auth.dto.CaptchaResponse;
 import com.campus.notes.auth.dto.LoginUserResponse;
 import com.campus.notes.auth.dto.UserResponse;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
 import com.campus.notes.common.GlobalExceptionHandler;
+import com.campus.notes.common.RateLimitService;
 
 @WebMvcTest(AuthController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -51,6 +61,18 @@ class AuthControllerTest {
 
     @MockitoBean
     AuthService authService;
+
+    @MockitoBean
+    CaptchaService captchaService;
+
+    @MockitoBean
+    RateLimitService rateLimitService;
+
+    @BeforeEach
+    void allowAuthRateLimits() {
+        // 默认放行限流，个别用例按需覆盖为 false；lenient 避免参数校验先失败时产生未使用打桩
+        lenient().when(rateLimitService.tryAcquire(anyString(), any())).thenReturn(true);
+    }
 
     @AfterEach
     void clearSecurityContext() {
@@ -64,11 +86,35 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"alice\",\"password\":\"12345678\"}"))
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.data.userId").value("9"))
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+
+    @Test
+    void registerWithoutCaptchaFieldsReturns400() throws Exception {
+        // 旧客户端不带验证码字段的请求体必须被拒绝，防止绕过人机校验
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+    }
+
+    @Test
+    void registerInvalidCaptchaReturns400() throws Exception {
+        when(authService.register(any()))
+                .thenThrow(new BusinessException(ErrorCode.CAPTCHA_INVALID));
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"ZZZZ\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CAPTCHA_INVALID"));
     }
 
     @Test
@@ -78,11 +124,35 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"alice\",\"password\":\"12345678\"}"))
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.accessToken").value("token"))
                 .andExpect(jsonPath("$.data.user.userId").value("9"))
                 .andExpect(jsonPath("$.data.user.username").doesNotExist());
+    }
+
+    @Test
+    void loginWithoutCaptchaFieldsReturns400() throws Exception {
+        // 旧客户端不带验证码字段的请求体必须被拒绝，防止绕过人机校验
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+    }
+
+    @Test
+    void invalidCaptchaReturns400() throws Exception {
+        when(authService.login(any()))
+                .thenThrow(new BusinessException(ErrorCode.CAPTCHA_INVALID));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"ZZZZ\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CAPTCHA_INVALID"));
     }
 
     @Test
@@ -128,7 +198,8 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"alice\",\"password\":\"12345678\"}"))
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("USERNAME_EXISTS"));
     }
@@ -140,9 +211,76 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"alice\",\"password\":\"wrong-pass\"}"))
+                        .content("{\"username\":\"alice\",\"password\":\"wrong-pass\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH_FAILED"));
+    }
+
+    @Test
+    void captchaReturnsImageWithNoStoreHeader() throws Exception {
+        when(captchaService.next())
+                .thenReturn(new CaptchaResponse("captcha-1", "data:image/png;base64,QUJD"));
+
+        mockMvc.perform(get("/api/auth/captcha"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.captchaId").value("captcha-1"))
+                .andExpect(jsonPath("$.data.image").value("data:image/png;base64,QUJD"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+
+    @Test
+    void captchaRateLimitIsKeyedByClientIp() throws Exception {
+        when(captchaService.next())
+                .thenReturn(new CaptchaResponse("captcha-1", "data:image/png;base64,QUJD"));
+
+        mockMvc.perform(get("/api/auth/captcha"))
+                .andExpect(status().isOk());
+
+        // MockMvc 默认直连地址 127.0.0.1，验证限流键带上了来源 IP
+        verify(rateLimitService).tryAcquire("captcha:127.0.0.1", RateLimitService.Action.CAPTCHA);
+    }
+
+    @Test
+    void captchaRateLimitedReturns429() throws Exception {
+        when(rateLimitService.tryAcquire(eq("captcha:127.0.0.1"), eq(RateLimitService.Action.CAPTCHA)))
+                .thenReturn(false);
+
+        mockMvc.perform(get("/api/auth/captcha"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+    }
+
+    @Test
+    void loginRateLimitedReturns429() throws Exception {
+        when(rateLimitService.tryAcquire(eq("login:alice"), eq(RateLimitService.Action.LOGIN)))
+                .thenReturn(false);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+
+        verify(authService, never()).login(any());
+    }
+
+    @Test
+    void registerRateLimitedReturns429() throws Exception {
+        when(rateLimitService.tryAcquire(eq("register:127.0.0.1"), eq(RateLimitService.Action.REGISTER)))
+                .thenReturn(false);
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+
+        verify(authService, never()).register(any());
     }
 
     @Test
