@@ -18,6 +18,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -36,6 +37,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -127,6 +129,35 @@ class FileControllerTest {
         mockMvc.perform(delete("/api/files/12").with(authentication(authentication)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.deleted").value(true));
+    }
+
+    @Test
+    void reorderReturnsItemsInSubmittedOrder() throws Exception {
+        when(fileStorageService.reorder(9L, List.of(2L, 1L)))
+                .thenReturn(List.of(
+                        new FileResponse(2L, "b.txt", "text/plain", 2L,
+                                LocalDateTime.of(2026, 12, 1, 10, 0)),
+                        new FileResponse(1L, "a.txt", "text/plain", 1L,
+                                LocalDateTime.of(2026, 12, 2, 10, 0))));
+
+        mockMvc.perform(put("/api/files/order")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fileIds\":[\"2\",\"1\"]}")
+                        .with(authentication(authentication)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.items[0].fileId").value("2"))
+                .andExpect(jsonPath("$.data.items[1].fileId").value("1"));
+    }
+
+    @Test
+    void reorderRejectsEmptyList() throws Exception {
+        mockMvc.perform(put("/api/files/order")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fileIds\":[]}")
+                        .with(authentication(authentication)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
     }
 
     @Test

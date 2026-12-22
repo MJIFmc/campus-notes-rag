@@ -654,7 +654,7 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 
 ### 10.1 文件列表
 
-`GET /api/files` → `data.items`，按上传时间倒序：
+`GET /api/files` → `data.items`，按用户自定义的 `sort_order` 升序（排序值越小越靠前），同值按 `file_id` 倒序。新建用户的列表等同于上传时间倒序；用户拖动排序后，顺序会持久化。
 
 ```json
 {
@@ -714,6 +714,19 @@ curl -s -X POST http://localhost:8080/api/files \
 ### 10.4 删除
 
 `DELETE /api/files/{fileId}` → `data: {"deleted": true}`，同时删磁盘文件和元数据。
+
+### 10.5 重排
+
+`PUT /api/files/order`，请求体按目标展示顺序提交当前用户的**全部**资料 ID：
+
+```json
+{ "fileIds": ["3", "1", "2"] }
+```
+
+- 成功返回 `data.items`，顺序与提交顺序一致，并已持久化；之后的列表、刷新都按这个顺序返回。
+- `fileIds` 为空、含 `null` 或重复项：400 `PARAM_INVALID`。
+- 集合与当前用户资料不一致（缺失、多余的 ID，或包含其他用户的 ID）：409 `CONFLICT`，`message` 为“文件列表已变化，请刷新后重试”，不会更新任何记录。
+- 新上传的文件排在最前面；删除文件不重排其他记录，排序值允许留空洞。
 
 ## 11. 错误码
 

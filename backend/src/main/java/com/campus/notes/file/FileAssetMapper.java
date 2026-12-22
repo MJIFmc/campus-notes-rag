@@ -4,7 +4,7 @@
  * 代码逻辑：
  * 1. 继承 BaseMapper<FileAsset>，直接获得 selectList、selectOne、insert、delete 等通用 CRUD 方法，无需手写 SQL。
  * 2. 标注 @Mapper 交由 MyBatis 扫描注册为 Spring Bean，供 FileStorageService 构造注入。
- * 3. 实际调用方用 LambdaQueryWrapper 按 userId 做归属过滤，按 createdAt 倒序排序，并在删除时附加 fileId + userId 双条件防止越权。
+ * 3. 实际调用方用 LambdaQueryWrapper 按 userId 做归属过滤，按 sortOrder 升序、fileId 倒序排序，并在删除时附加 fileId + userId 双条件防止越权。
  */
 package com.campus.notes.file;
 
