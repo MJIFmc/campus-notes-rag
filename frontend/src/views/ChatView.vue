@@ -3,15 +3,9 @@ import '@/utils/markdownConfig'
 import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  ArrowLeft,
-  Delete,
-  Loading,
-  Promotion,
-  Refresh,
-  Search,
-  Setting,
-} from '@element-plus/icons-vue'
+import { Delete, Loading, Promotion, Refresh, Search, Setting } from '@element-plus/icons-vue'
+import AppLayout from '@/components/AppLayout.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { askAi } from '@/api/ai'
@@ -146,10 +140,6 @@ function openSource(source: AiChatSource) {
   router.push({ name: 'home', query: { note: source.noteId } })
 }
 
-function handleBack() {
-  router.push({ name: 'home' })
-}
-
 function handleOpenSearch() {
   router.push({ name: 'search' })
 }
@@ -160,174 +150,164 @@ function handleOpenSettings() {
 </script>
 
 <template>
-  <div class="chat-page">
-    <header class="chat-header">
-      <el-button class="back-button" :icon="ArrowLeft" @click="handleBack">返回笔记</el-button>
-      <h1 class="chat-title">AI 问答</h1>
-      <div class="header-actions">
-        <el-button link type="primary" :icon="Search" @click="handleOpenSearch">
-          语义搜索
-        </el-button>
-        <el-button link type="primary" :icon="Setting" @click="handleOpenSettings">设置</el-button>
-        <el-button
-          link
-          type="danger"
-          :icon="Delete"
-          :disabled="messages.length === 0 || loading"
-          @click="handleClear"
-        >
-          清空对话
-        </el-button>
+  <AppLayout fluid>
+    <div class="chat-page">
+      <div class="fluid-page-header">
+        <PageHeader title="AI 问答">
+          <template #actions>
+            <div class="header-actions">
+              <el-button link type="primary" :icon="Search" @click="handleOpenSearch">
+                语义搜索
+              </el-button>
+              <el-button link type="primary" :icon="Setting" @click="handleOpenSettings"
+                >设置</el-button
+              >
+              <el-button
+                link
+                type="danger"
+                :icon="Delete"
+                :disabled="messages.length === 0 || loading"
+                @click="handleClear"
+              >
+                清空对话
+              </el-button>
+            </div>
+          </template>
+        </PageHeader>
       </div>
-    </header>
 
-    <main class="chat-body">
-      <section ref="messagesEl" class="chat-messages" aria-live="polite">
-        <div v-if="messages.length === 0 && !loading" class="chat-empty">
-          <el-empty description="基于你的笔记提问，AI 会结合检索结果作答并标注来源">
-            <p class="empty-hint">
-              例如：“极限的定义是什么？”或“帮我总结高数笔记的重点。”<br />
-              Enter 发送，Shift+Enter 换行。
-            </p>
-          </el-empty>
-        </div>
-
-        <div
-          v-for="message in messages"
-          :key="message.id"
-          class="chat-message"
-          :class="`is-${message.role}`"
-        >
-          <div class="message-avatar">{{ message.role === 'user' ? '我' : 'AI' }}</div>
-          <div class="message-content">
-            <div v-if="message.role === 'user'" class="user-bubble">{{ message.content }}</div>
-            <div
-              v-else
-              class="assistant-bubble"
-              :class="{ 'is-error': message.status === 'error' }"
-            >
-              <template v-if="message.status === 'error'">
-                <p class="error-message">{{ message.content }}</p>
-                <el-button
-                  v-if="message.question"
-                  class="retry-button"
-                  link
-                  type="primary"
-                  :icon="Refresh"
-                  :disabled="loading"
-                  @click="handleRetry(message)"
-                >
-                  重试
-                </el-button>
-              </template>
-              <template v-else>
-                <MdPreview
-                  :id="`chat-answer-${message.id}`"
-                  class="answer-markdown"
-                  :model-value="message.content"
-                  language="zh-CN"
-                  :sanitize="sanitizeAiHtml"
-                  :no-echarts="true"
-                />
-                <div v-if="message.sources.length" class="source-row">
-                  <span class="source-label">来源</span>
-                  <el-tag
-                    v-for="(source, index) in message.sources"
-                    :key="`${source.noteId}-${index}`"
-                    class="source-chip"
-                    type="primary"
-                    effect="plain"
-                    role="button"
-                    tabindex="0"
-                    :title="sourceTooltip(source, index)"
-                    @click="openSource(source)"
-                    @keydown.enter="openSource(source)"
-                  >
-                    {{ sourceLabel(source, index) }}
-                  </el-tag>
-                </div>
-              </template>
-            </div>
+      <main class="chat-body">
+        <section ref="messagesEl" class="chat-messages" aria-live="polite">
+          <div v-if="messages.length === 0 && !loading" class="chat-empty">
+            <el-empty description="基于你的笔记提问，AI 会结合检索结果作答并标注来源">
+              <p class="empty-hint">
+                例如：“极限的定义是什么？”或“帮我总结高数笔记的重点。”<br />
+                Enter 发送，Shift+Enter 换行。
+              </p>
+            </el-empty>
           </div>
-        </div>
 
-        <div v-if="loading" class="chat-message is-assistant">
-          <div class="message-avatar">AI</div>
-          <div class="message-content">
-            <div class="assistant-bubble loading-bubble">
-              <el-icon class="is-loading"><Loading /></el-icon>
-              正在检索笔记并生成回答…
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <footer class="chat-composer">
-        <el-input
-          v-model="question"
-          class="question-input"
-          type="textarea"
-          :autosize="{ minRows: 2, maxRows: 4 }"
-          maxlength="1000"
-          show-word-limit
-          resize="none"
-          placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-          aria-label="输入问题"
-          @keydown.enter="handleComposerEnter"
-        />
-        <div class="composer-footer">
-          <div class="composer-settings">
-            <span class="topk-label">检索数量</span>
-            <el-select v-model="topK" class="topk-select" aria-label="检索数量">
-              <el-option
-                v-for="value in TOP_K_OPTIONS"
-                :key="value"
-                :value="value"
-                :label="`Top ${value}`"
-              />
-            </el-select>
-          </div>
-          <el-button
-            class="send-button"
-            type="primary"
-            :icon="Promotion"
-            :loading="loading"
-            :disabled="!canSend"
-            @click="handleSend"
+          <div
+            v-for="message in messages"
+            :key="message.id"
+            class="chat-message"
+            :class="`is-${message.role}`"
           >
-            发送
-          </el-button>
-        </div>
-      </footer>
-    </main>
-  </div>
+            <div class="message-avatar">{{ message.role === 'user' ? '我' : 'AI' }}</div>
+            <div class="message-content">
+              <div v-if="message.role === 'user'" class="user-bubble">{{ message.content }}</div>
+              <div
+                v-else
+                class="assistant-bubble"
+                :class="{ 'is-error': message.status === 'error' }"
+              >
+                <template v-if="message.status === 'error'">
+                  <p class="error-message">{{ message.content }}</p>
+                  <el-button
+                    v-if="message.question"
+                    class="retry-button"
+                    link
+                    type="primary"
+                    :icon="Refresh"
+                    :disabled="loading"
+                    @click="handleRetry(message)"
+                  >
+                    重试
+                  </el-button>
+                </template>
+                <template v-else>
+                  <MdPreview
+                    :id="`chat-answer-${message.id}`"
+                    class="answer-markdown"
+                    :model-value="message.content"
+                    language="zh-CN"
+                    :sanitize="sanitizeAiHtml"
+                    :no-echarts="true"
+                  />
+                  <div v-if="message.sources.length" class="source-row">
+                    <span class="source-label">来源</span>
+                    <el-tag
+                      v-for="(source, index) in message.sources"
+                      :key="`${source.noteId}-${index}`"
+                      class="source-chip"
+                      type="primary"
+                      effect="plain"
+                      role="button"
+                      tabindex="0"
+                      :title="sourceTooltip(source, index)"
+                      @click="openSource(source)"
+                      @keydown.enter="openSource(source)"
+                    >
+                      {{ sourceLabel(source, index) }}
+                    </el-tag>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="loading" class="chat-message is-assistant">
+            <div class="message-avatar">AI</div>
+            <div class="message-content">
+              <div class="assistant-bubble loading-bubble">
+                <el-icon class="is-loading"><Loading /></el-icon>
+                正在检索笔记并生成回答…
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <footer class="chat-composer">
+          <el-input
+            v-model="question"
+            class="question-input"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            maxlength="1000"
+            show-word-limit
+            resize="none"
+            placeholder="输入问题，Enter 发送，Shift+Enter 换行"
+            aria-label="输入问题"
+            @keydown.enter="handleComposerEnter"
+          />
+          <div class="composer-footer">
+            <div class="composer-settings">
+              <span class="topk-label">检索数量</span>
+              <el-select v-model="topK" class="topk-select" aria-label="检索数量">
+                <el-option
+                  v-for="value in TOP_K_OPTIONS"
+                  :key="value"
+                  :value="value"
+                  :label="`Top ${value}`"
+                />
+              </el-select>
+            </div>
+            <el-button
+              class="send-button"
+              type="primary"
+              :icon="Promotion"
+              :loading="loading"
+              :disabled="!canSend"
+              @click="handleSend"
+            >
+              发送
+            </el-button>
+          </div>
+        </footer>
+      </main>
+    </div>
+  </AppLayout>
 </template>
 
 <style scoped>
 .chat-page {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  height: 100vh;
+  min-height: 0;
   overflow: hidden;
   color: var(--el-text-color-primary);
   background: var(--el-bg-color-page, #f5f7fa);
-}
-
-.chat-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  background: var(--el-bg-color, #fff);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.chat-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
 }
 
 .header-actions {
@@ -350,6 +330,7 @@ function handleOpenSettings() {
   min-height: 0;
   padding: 16px 24px 0;
   margin: 0 auto;
+  box-sizing: border-box;
 }
 
 .chat-messages {
@@ -540,12 +521,6 @@ function handleOpenSettings() {
 }
 
 @media (max-width: 640px) {
-  .chat-header {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 16px;
-  }
-
   .header-actions {
     width: 100%;
     margin-left: 0;

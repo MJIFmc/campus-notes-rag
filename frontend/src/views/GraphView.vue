@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft } from '@element-plus/icons-vue'
+import AppLayout from '@/components/AppLayout.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { init, use } from 'echarts/core'
 import type { ComposeOption, ECElementEvent, EChartsType } from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
@@ -28,6 +29,9 @@ const chart = shallowRef<EChartsType | null>(null)
 
 const nodeCount = computed(() => graph.value.nodes.length)
 const edgeCount = computed(() => graph.value.edges.length)
+const subtitle = computed(() =>
+  loading.value ? '' : `${nodeCount.value} 篇笔记 · ${edgeCount.value} 条链接`,
+)
 
 function buildOption(data: GraphData): GraphOption {
   const degree = new Map<string, number>()
@@ -139,9 +143,6 @@ async function loadGraph() {
   }
 }
 
-function handleBack() {
-  router.push({ name: 'home' })
-}
 
 onMounted(() => {
   window.addEventListener('resize', handleResize)
@@ -156,16 +157,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="graph-page">
-    <header class="graph-header">
-      <el-button class="back-button" :icon="ArrowLeft" @click="handleBack">返回笔记</el-button>
-      <h1 class="graph-title">知识图谱</h1>
-      <span v-if="!loading" class="graph-count">
-        {{ nodeCount }} 篇笔记 · {{ edgeCount }} 条链接
-      </span>
-    </header>
+  <AppLayout fluid>
+    <div class="graph-page">
+      <div class="fluid-page-header">
+        <PageHeader title="知识图谱" :subtitle="subtitle" />
+      </div>
 
-    <main v-loading="loading" class="graph-body">
+      <main v-loading="loading" class="graph-body">
       <div v-if="!loading && !loadError && nodeCount > 0" class="graph-legend">
         <span class="legend-item">
           <span class="legend-arrow">→</span>
@@ -181,48 +179,27 @@ onBeforeUnmount(() => {
         ref="chartContainer"
         class="graph-canvas"
       />
-      <div v-if="!loading && loadError" class="graph-state">
+      <div v-if="!loading && loadError" class="graph-state page-state is-error">
         <el-empty :description="`知识图谱加载失败：${loadError}`">
           <el-button type="primary" @click="loadGraph">重试</el-button>
         </el-empty>
       </div>
-      <div v-else-if="!loading && nodeCount === 0" class="graph-state">
+      <div v-else-if="!loading && nodeCount === 0" class="graph-state page-state">
         <el-empty description="暂无笔记，创建笔记并用 [[标题]] 建立双链后即可看到知识图谱" />
       </div>
-    </main>
-  </div>
+      </main>
+    </div>
+  </AppLayout>
 </template>
 
 <style scoped>
 .graph-page {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  height: 100vh;
+  min-height: 0;
   overflow: hidden;
   background: var(--el-bg-color-page, #f5f7fa);
-}
-
-.graph-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  background: var(--el-bg-color, #fff);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.graph-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.graph-count {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
 }
 
 .graph-body {
@@ -267,9 +244,6 @@ onBeforeUnmount(() => {
 }
 
 .graph-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
+  margin: 16px 24px 24px;
 }
 </style>
