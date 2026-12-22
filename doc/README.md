@@ -11,7 +11,7 @@
 | 本文件 | 项目总览、本地启动、常用命令、启动故障速查 | 所有人，先读这个 |
 | [01-architecture.md](01-architecture.md) | 分层与包结构、请求链路、核心业务流程、并发与一致性、工程约定、已知限制 | 后端开发、测试 |
 | [02-api-and-error.md](02-api-and-error.md) | 环境地址、认证方式、统一响应体、接口清单与示例、错误码、限流与字段约束 | 前端、测试、外部调用方 |
-| [03-database.md](03-database.md) | ER 关系、8 张表结构、索引与主键策略、软删除与乐观锁、Flyway 变更规范、排查 SQL | 后端开发、DBA、运维 |
+| [03-database.md](03-database.md) | ER 关系、9 张表结构、索引与主键策略、软删除与乐观锁、Flyway 变更规范、排查 SQL | 后端开发、DBA、运维 |
 | [04-middleware-config.md](04-middleware-config.md) | 全部配置项、敏感信息处理、MySQL / Ollama / AI 服务、文件存储、异步与内存态说明 | 开发、运维 |
 | [05-deployment-ops.md](05-deployment-ops.md) | 打包、Docker Compose 发布、CI、JVM 参数、日志监控、回滚与应急预案 | 运维、发布负责人 |
 
@@ -21,7 +21,7 @@
 
 - 用户：在校学生，一人一套账号和数据，互相隔离。
 - 功能：Markdown 笔记、文件夹、标签、全文搜索、`[[双链]]`、知识图谱、课程资料上传、语义检索、带引用来源的 AI 问答。
-- 边界：单机部署、单实例运行；没有多租户管理后台，没有管理员接口，没有消息队列和缓存中间件。
+- 边界：单机部署、单实例运行；没有多租户管理后台，没有管理员后台（仅 AI 配置写入接口要求 ADMIN 角色），没有消息队列和缓存中间件。
 - 上下游：上游是本机 Ollama（向量化）和大模型 API（DeepSeek / 智谱 GLM，OpenAI 兼容协议）；下游只有 MySQL 和本地磁盘。
 
 ## 技术栈与版本
@@ -73,7 +73,7 @@ campus-notes-rag/
 │       │   └── CampusNotesApplication.java
 │       ├── main/resources/
 │       │   ├── application.yml
-│       │   └── db/migration/     # Flyway V1–V5
+│       │   └── db/migration/     # Flyway V1 起（版本化迁移）
 │       └── test/                 # 31 个测试类，含 3 个 @SpringBootTest 集成测试
 ├── frontend/                     # Vue 3 + Vite
 │   ├── src/api/                  # 与后端一一对应的请求封装
@@ -269,7 +269,7 @@ CI 里由 MySQL service 容器自动创建这个库。
 | 启动报 `jwt.secret 至少需要 32 字节` | 密钥太短 | 用 `openssl rand -base64 48` 生成 |
 | `Access denied for user 'campus'@...` | 数据库账号不存在或密码不一致 | 按“本地启动”第 1 步重建账号；或改 `.env` 的 `MYSQL_PASSWORD` |
 | `Unknown database 'campus_notes'` | 库没建 | 执行建库 SQL；Flyway 只建表，不建库 |
-| Flyway 报 `Validate failed` / checksum mismatch | 改动过已经执行过的迁移脚本 | 不要改历史脚本，新增 `V6__...sql`；本地可删库重建（生产必须走备份和评审） |
+| Flyway 报 `Validate failed` / checksum mismatch | 改动过已经执行过的迁移脚本 | 不要改历史脚本，新增下一个版本号的迁移脚本；本地可删库重建（生产必须走备份和评审） |
 | `Port 8080 was already in use` / 5173 被占用 | 端口冲突 | 停掉占用进程，或改 `server.port` / Vite 端口 |
 | 日志反复出现 `Ollama embedding 请求失败` | Ollama 没启动或地址不对 | 启动 `ollama serve`，确认 11434 端口可访问；不影响笔记保存 |
 | 语义检索返回空 | 笔记的索引还没建好，或索引是 `FAILED` | 看 `GET /api/rag/settings` 的状态统计，必要时 `POST /api/rag/reindex` 重建 |

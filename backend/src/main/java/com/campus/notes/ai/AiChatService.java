@@ -11,7 +11,6 @@
 package com.campus.notes.ai;
 
 import com.campus.notes.ai.dto.AiChatResponse;
-import com.campus.notes.ai.dto.AiSettingsResponse;
 import com.campus.notes.ai.dto.AiSourceResponse;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
@@ -56,14 +55,9 @@ public class AiChatService {
     private final RagSearchService ragSearchService;
     //AiChatClient：调用大模型生成回答，并返回结果。
     private final AiChatClient chatClient;
-    //AiProperties：配置 AI 服务的参数，包括 API 密钥、模型、超时、最大长度等。
-    private final AiProperties properties;
-
-    public AiChatService(RagSearchService ragSearchService, AiChatClient chatClient,
-                         AiProperties properties) {
+    public AiChatService(RagSearchService ragSearchService, AiChatClient chatClient) {
         this.ragSearchService = ragSearchService;
         this.chatClient = chatClient;
-        this.properties = properties;
     }
 
 
@@ -124,16 +118,6 @@ public class AiChatService {
         }
         //AI回答截断和处理前后空格，以及来源
         return new AiChatResponse(truncateAnswer(answer.trim()), sources);
-    }
-
-    //配置查询方法
-    public AiSettingsResponse settings() {
-        String apiKey = properties.effectiveApiKey();
-        return new AiSettingsResponse(
-                properties.getProvider(),
-                properties.getBaseUrl(),
-                properties.getModel(),
-                apiKey != null && !apiKey.isBlank());
     }
 
     //

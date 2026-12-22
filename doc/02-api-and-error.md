@@ -33,7 +33,7 @@
 
 后端 CORS 白名单由 `app.cors.allowed-origins` 配置，默认 `http://localhost:5173`，部署时用 `CORS_ALLOWED_ORIGINS` 覆盖，多个来源用逗号分隔。
 
-- 允许方法：`GET`、`POST`、`PUT`、`DELETE`、`OPTIONS`
+- 允许方法：`GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`OPTIONS`
 - 允许请求头：`Authorization`、`Content-Type`
 - 暴露响应头：`X-Request-Id`、`Content-Disposition`
 - 不携带 Cookie（`allowCredentials=false`），认证只靠 Bearer token
@@ -145,11 +145,14 @@
 | 16 | GET | `/api/rag/settings` | 是 | 200 | 索引配置与状态统计 |
 | 17 | POST | `/api/rag/reindex` | 是 | 200 | 重建当前用户全部索引 |
 | 18 | POST | `/api/ai/chat` | 是 | 200 | AI 问答 |
-| 19 | GET | `/api/ai/settings` | 是 | 200 | AI 配置与是否已配 Key |
-| 20 | GET | `/api/files` | 是 | 200 | 资料列表 |
-| 21 | POST | `/api/files` | 是 | 201 | 上传资料（multipart） |
-| 22 | GET | `/api/files/{fileId}/download` | 是 | 200 | 下载文件（二进制） |
-| 23 | DELETE | `/api/files/{fileId}` | 是 | 200 | 删除资料 |
+| 19 | GET | `/api/ai/settings` | 是 | 200 | AI 配置（Key 仅掩码）与 Key 来源 |
+| 20 | PATCH | `/api/ai/settings` | ADMIN | 200 | 在线修改 AI 配置（立即生效） |
+| 21 | DELETE | `/api/ai/settings` | ADMIN | 200 | 清除在线覆盖，恢复环境变量 |
+| 22 | POST | `/api/ai/settings/test` | ADMIN | 200 | 测试 AI 服务连接 |
+| 23 | GET | `/api/files` | 是 | 200 | 资料列表 |
+| 24 | POST | `/api/files` | 是 | 201 | 上传资料（multipart） |
+| 25 | GET | `/api/files/{fileId}/download` | 是 | 200 | 下载文件（二进制） |
+| 26 | DELETE | `/api/files/{fileId}` | 是 | 200 | 删除资料 |
 
 鉴权规则：未认证访问 `/api/**` 返回 401 `UNAUTHORIZED`；未认证访问非 `/api` 路径同样返回 401；只有 `/api/auth/register`、`/api/auth/login`、`/api/auth/captcha`、`/error` 和 `OPTIONS` 预检是公开的。
 
@@ -626,7 +629,7 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 - 笔记里检索不到相关内容时，不调用大模型，直接返回 `answer: "笔记中没有找到相关内容"`、`sources: []`，HTTP 仍是 200。
 - 回答里的 `[1]`、`[2]` 与 `sources` 数组顺序对应。
 - 限流：每用户 10 次/分钟；另外服务端全局最多 2 个并发 AI 请求，超过返回 429“AI 服务当前繁忙，请稍后再试”。
-- 未配置 Key 返回 500，`message` 为“AI 服务未配置，请在服务端环境变量中配置 AI_API_KEY”。
+- 未配置 Key 返回 500，`message` 为“AI 服务未配置，请在服务端环境变量或设置页中配置 API Key”。
 - 大模型超时、限流、认证失败等都会转成 500 `INTERNAL_ERROR`，`message` 是中文原因；这是外部依赖失败，不是请求参数问题。
 
 ### 9.2 AI 配置
@@ -641,13 +644,54 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
     "provider": "deepseek",
     "baseUrl": "https://api.deepseek.com",
     "model": "deepseek-chat",
-    "configured": false
+    "configured": true,
+    "apiKeyMasked": "••••••••",
+    "apiKeySource": "runtime",
+    "runtimeOverride": true,
+    "canEdit": true,
+    "updatedAt": "2026-12-22T10:00:00"
   },
   "requestId": "...."
 }
 ```
 
-`configured` 表示服务端是否配了 Key，永远不返回 Key 本身。
+字段说明：
+
+- `configured`：当前生效配置是否配置了 Key（在线或环境变量）。
+- `apiKeyMasked`：已配置时为固定掩码 `••••••••`，未配置为空串；掩码与真实 Key 无关，接口任何情况下都不返回 Key 本身。
+- `apiKeySource`：`runtime`（在线加密配置）/ `environment`（环境变量）/ `none`。
+- `runtimeOverride`：是否存在在线覆盖行（`ai_setting` 表有且仅有一行）；`false` 表示完全使用环境变量/默认值。
+- `canEdit`：仅当登录用户角色为 `ADMIN` 时为 `true`；其他用户可读不可改。
+- `updatedAt`：在线覆盖最近保存时间，无覆盖时为 `null`。
+
+`PATCH /api/ai/settings`（仅 `ADMIN`）
+
+```json
+{
+  "provider": "deepseek",
+  "baseUrl": "https://api.deepseek.com",
+  "model": "deepseek-chat",
+  "apiKey": "sk-...",
+  "clearApiKey": false
+}
+```
+
+- `provider` 仅支持 `deepseek` / `glm`；`baseUrl` 仅支持 http/https 绝对地址，不能带 userinfo、查询参数或片段；`model` 1–100 字符；`apiKey` 1–512 个可见 ASCII 字符。
+- `apiKey` 留空表示保持已保存在线 Key 不变；`clearApiKey: true` 清除在线 Key（回退环境变量 Key）；两者同时出现返回 400 `PARAM_INVALID`。
+- 保存后立即生效，无需重启；在线覆盖优先于环境变量。返回结构与 `GET` 相同，仍只含掩码。
+- 非 `ADMIN` 调用返回 403 `FORBIDDEN`（“仅管理员可以修改 AI 配置”）。
+
+`DELETE /api/ai/settings`（仅 `ADMIN`）：删除在线覆盖（含在线 Key），恢复纯环境变量配置，返回结构与 `GET` 相同。
+
+`POST /api/ai/settings/test`（仅 `ADMIN`）：请求体可带 `provider/baseUrl/model/apiKey` 草稿值（缺省回退当前生效值/已保存 Key），向模型发一次最小请求测试连通性。成功返回 `data: {"ok": true}`；失败返回统一错误结构，`message` 以“连接测试失败：”开头，不包含 Key 或上游响应体。
+
+**管理员初始化**：项目没有用户管理界面，`ADMIN` 需直接改库并让该用户重新登录（JWT 中的 role 才会更新）：
+
+```sql
+UPDATE `user` SET `role` = 'ADMIN' WHERE `username` = '你的管理员用户名';
+```
+
+**Key 加密**：在线 Key 用 AES-256-GCM 加密后存 `ai_setting.api_key_ciphertext`；加密密钥优先取 `AI_SETTINGS_ENCRYPTION_KEY`，未配置时回退 `JWT_SECRET`。更换该密钥后旧密文无法解密，服务端会告警并回退环境变量 Key，需要在设置页重新填写。
 
 ## 10. 文件接口
 
