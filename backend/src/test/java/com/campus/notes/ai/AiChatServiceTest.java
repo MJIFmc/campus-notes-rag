@@ -13,11 +13,9 @@ package com.campus.notes.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.campus.notes.ai.dto.AiChatResponse;
-import com.campus.notes.ai.dto.AiSettingsResponse;
 import com.campus.notes.ai.dto.AiSourceResponse;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
@@ -137,25 +135,8 @@ class AiChatServiceTest {
                 });
     }
 
-    @Test
-    void settingsExposeConfigurationButOnlyReportWhetherKeyIsConfigured() {
-        FakeChatClient chatClient = new FakeChatClient();
-        AiSettingsResponse unconfigured = service(chatClient, " ").settings();
-        AiSettingsResponse configured = service(chatClient, "test-only-key").settings();
-
-        assertThat(unconfigured.provider()).isEqualTo("deepseek");
-        assertThat(unconfigured.baseUrl()).isEqualTo("https://api.deepseek.com");
-        assertThat(unconfigured.model()).isEqualTo("deepseek-chat");
-        assertThat(unconfigured.configured()).isFalse();
-        assertThat(configured.configured()).isTrue();
-        assertThat(chatClient.calls).isZero();
-        verifyNoInteractions(ragSearchService);
-    }
-
     private AiChatService service(AiChatClient chatClient, String apiKey) {
-        AiProperties properties = new AiProperties();
-        properties.setApiKey(apiKey);
-        return new AiChatService(ragSearchService, chatClient, properties);
+        return new AiChatService(ragSearchService, chatClient);
     }
 
     private static final class FakeChatClient implements AiChatClient {
