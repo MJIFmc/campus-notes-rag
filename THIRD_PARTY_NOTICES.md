@@ -27,6 +27,7 @@
 |---|---|---|---|
 | Spring Boot | 3.5.16 | Apache-2.0 | https://github.com/spring-projects/spring-boot |
 | Spring Security | 6.5.11 | Apache-2.0 | https://github.com/spring-projects/spring-security |
+| EasyCaptcha | 1.6.2 | Apache-2.0 | https://github.com/whvcse/EasyCaptcha |
 | MyBatis-Plus | 3.5.12 | Apache-2.0 | https://github.com/baomidou/mybatis-plus |
 | Flyway | 11.7.2 | Apache-2.0 | https://github.com/flyway/flyway |
 | JJWT | 0.12.6 | Apache-2.0 | https://github.com/jwtk/jjwt |

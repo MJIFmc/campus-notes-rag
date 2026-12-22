@@ -129,32 +129,61 @@
 |---|---|---|---|---|---|
 | 1 | POST | `/api/auth/register` | 否 | 201 | 注册 |
 | 2 | POST | `/api/auth/login` | 否 | 200 | 登录，返回 token |
-| 3 | GET | `/api/auth/me` | 是 | 200 | 当前登录用户 |
-| 4 | GET | `/api/notes` | 是 | 200 | 笔记分页列表/搜索 |
-| 5 | POST | `/api/notes` | 是 | 201 | 新建笔记 |
-| 6 | GET | `/api/notes/{noteId}` | 是 | 200 | 笔记详情（含标签、双链） |
-| 7 | PUT | `/api/notes/{noteId}` | 是 | 200 | 更新笔记（乐观锁） |
-| 8 | DELETE | `/api/notes/{noteId}?version=N` | 是 | 200 | 软删除笔记 |
-| 9 | GET | `/api/folders` | 是 | 200 | 文件夹列表 |
-| 10 | POST | `/api/folders` | 是 | 201 | 新建文件夹 |
-| 11 | GET | `/api/tags` | 是 | 200 | 标签列表 |
-| 12 | POST | `/api/tags` | 是 | 201 | 新建标签 |
-| 13 | GET | `/api/graph` | 是 | 200 | 知识图谱节点与边 |
-| 14 | GET | `/api/rag/search?query=&topK=` | 是 | 200 | 语义检索 |
-| 15 | GET | `/api/rag/settings` | 是 | 200 | 索引配置与状态统计 |
-| 16 | POST | `/api/rag/reindex` | 是 | 200 | 重建当前用户全部索引 |
-| 17 | POST | `/api/ai/chat` | 是 | 200 | AI 问答 |
-| 18 | GET | `/api/ai/settings` | 是 | 200 | AI 配置与是否已配 Key |
-| 19 | GET | `/api/files` | 是 | 200 | 资料列表 |
-| 20 | POST | `/api/files` | 是 | 201 | 上传资料（multipart） |
-| 21 | GET | `/api/files/{fileId}/download` | 是 | 200 | 下载文件（二进制） |
-| 22 | DELETE | `/api/files/{fileId}` | 是 | 200 | 删除资料 |
+| 3 | GET | `/api/auth/captcha` | 否 | 200 | 获取图像验证码 |
+| 4 | GET | `/api/auth/me` | 是 | 200 | 当前登录用户 |
+| 5 | GET | `/api/notes` | 是 | 200 | 笔记分页列表/搜索 |
+| 6 | POST | `/api/notes` | 是 | 201 | 新建笔记 |
+| 7 | GET | `/api/notes/{noteId}` | 是 | 200 | 笔记详情（含标签、双链） |
+| 8 | PUT | `/api/notes/{noteId}` | 是 | 200 | 更新笔记（乐观锁） |
+| 9 | DELETE | `/api/notes/{noteId}?version=N` | 是 | 200 | 软删除笔记 |
+| 10 | GET | `/api/folders` | 是 | 200 | 文件夹列表 |
+| 11 | POST | `/api/folders` | 是 | 201 | 新建文件夹 |
+| 12 | GET | `/api/tags` | 是 | 200 | 标签列表 |
+| 13 | POST | `/api/tags` | 是 | 201 | 新建标签 |
+| 14 | GET | `/api/graph` | 是 | 200 | 知识图谱节点与边 |
+| 15 | GET | `/api/rag/search?query=&topK=` | 是 | 200 | 语义检索 |
+| 16 | GET | `/api/rag/settings` | 是 | 200 | 索引配置与状态统计 |
+| 17 | POST | `/api/rag/reindex` | 是 | 200 | 重建当前用户全部索引 |
+| 18 | POST | `/api/ai/chat` | 是 | 200 | AI 问答 |
+| 19 | GET | `/api/ai/settings` | 是 | 200 | AI 配置与是否已配 Key |
+| 20 | GET | `/api/files` | 是 | 200 | 资料列表 |
+| 21 | POST | `/api/files` | 是 | 201 | 上传资料（multipart） |
+| 22 | GET | `/api/files/{fileId}/download` | 是 | 200 | 下载文件（二进制） |
+| 23 | DELETE | `/api/files/{fileId}` | 是 | 200 | 删除资料 |
 
-鉴权规则：未认证访问 `/api/**` 返回 401 `UNAUTHORIZED`；未认证访问非 `/api` 路径同样返回 401；只有 `/api/auth/register`、`/api/auth/login`、`/error` 和 `OPTIONS` 预检是公开的。
+鉴权规则：未认证访问 `/api/**` 返回 401 `UNAUTHORIZED`；未认证访问非 `/api` 路径同样返回 401；只有 `/api/auth/register`、`/api/auth/login`、`/api/auth/captcha`、`/error` 和 `OPTIONS` 预检是公开的。
 
 ## 4. 认证接口
 
-### 4.1 注册
+### 4.1 获取验证码
+
+`GET /api/auth/captcha`（公开，`Cache-Control: no-store`）
+
+```bash
+curl -s http://localhost:8080/api/auth/captcha
+```
+
+成功（HTTP 200）：
+
+```json
+{
+  "code": "OK",
+  "message": "成功",
+  "data": {
+    "captchaId": "9f2b8b3e-1c4d-4e5f-a6b7-...",
+    "image": "data:image/png;base64,iVBORw0KGgo..."
+  },
+  "requestId": "...."
+}
+```
+
+说明：
+
+- `image` 是 PNG 的 base64 data URI，前端直接作为 `<img src>` 使用；图片内容为 4 位字符，字符集为 `2–9` 与 `A–Z`（已剔除 `0/1/I/L/O` 易混淆字符），输入时大小写不敏感。
+- 验证码 5 分钟有效，**一次性**：无论校验成功或失败，`captchaId` 立即作废；登录/注册失败后必须重新获取。
+- 答案只存服务端内存，响应里不返回；该接口有按 IP 的获取频率限制（见第 12 节）。
+
+### 4.2 注册
 
 `POST /api/auth/register`（公开）
 
@@ -191,7 +220,7 @@ curl -s -X POST http://localhost:8080/api/auth/register \
 | 用户名是保留名 | 400 | `PARAM_INVALID` | 该用户名不可用 |
 | 密码长度不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
 
-### 4.2 登录
+### 4.3 登录
 
 `POST /api/auth/login`（公开）
 
@@ -225,7 +254,7 @@ curl -s -X POST http://localhost:8080/api/auth/login \
 | 账号不存在或密码错误 | 401 | `AUTH_FAILED` | 账号或密码错误 |
 | 参数为空/长度不对 | 400 | `PARAM_INVALID` | 具体校验提示 |
 
-### 4.3 当前用户
+### 4.4 当前用户
 
 `GET /api/auth/me`
 
@@ -676,6 +705,7 @@ curl -s -X POST http://localhost:8080/api/files \
 |---|---|---|---|---|
 | `PARAM_INVALID` | 400 | 参数不合法 | 字段校验失败、JSON 格式错误、缺参数、`page/pageSize` 越界、文件类型/大小/配额不合法、媒体类型不支持 | 看 `message` 里的字段名；检查 Content-Type 和 JSON 结构 |
 | `AUTH_FAILED` | 401 | 账号或密码错误 | 登录时用户不存在或密码错 | 确认账号密码；不区分“用户不存在”是故意的 |
+| `CAPTCHA_INVALID` | 400 | 验证码错误或已过期 | 登录/注册的验证码不对、过期或已被使用（一次性） | 重新获取验证码再提交；失败后旧 `captchaId` 必然作废 |
 | `UNAUTHORIZED` | 401 | 未登录或登录已过期 | 没带 token、token 过期/签名不对、JWT_SECRET 改过 | 重新登录；检查 `Authorization` 头格式 `Bearer <token>` |
 | `FORBIDDEN` | 403 | 没有权限 | 已认证但访问被拒绝的路径 | 检查路径和方法；普通用户没有管理员接口 |
 | `RESOURCE_NOT_FOUND` | 404 | 资源不存在 | ID 不存在、资源不属于当前用户、笔记已删除、磁盘文件缺失 | 不要用别的账号的 ID 测试；确认资源没被删 |

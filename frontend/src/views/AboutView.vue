@@ -43,6 +43,7 @@ const devDependencies: Dependency[] = [
 const backendDependencies: Dependency[] = [
   { name: 'Spring Boot', version: '3.5.16', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-boot' },
   { name: 'Spring Security', version: '6.5.11', license: 'Apache-2.0', url: 'https://github.com/spring-projects/spring-security' },
+  { name: 'EasyCaptcha', version: '1.6.2', license: 'Apache-2.0', url: 'https://github.com/whvcse/EasyCaptcha' },
   { name: 'MyBatis-Plus', version: '3.5.12', license: 'Apache-2.0', url: 'https://github.com/baomidou/mybatis-plus' },
   { name: 'Flyway', version: '11.7.2', license: 'Apache-2.0', url: 'https://github.com/flyway/flyway' },
   { name: 'JJWT', version: '0.12.6', license: 'Apache-2.0', url: 'https://github.com/jwtk/jjwt' },
