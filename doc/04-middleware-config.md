@@ -348,13 +348,18 @@ GLM_API_KEY=...
 
 | 组件 | 参数 | 行为 |
 |---|---|---|
-| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟，按 `userId:action` 计数 | 固定窗口，`ConcurrentHashMap`；重启清零；多实例各自计数 |
+| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录 10 次/分（按用户名）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，`ConcurrentHashMap`；重启清零；多实例各自计数 |
+| `ClientIpResolver` | X-Real-IP → X-Forwarded-For 首跳 → 直连地址 | 认证限流按 IP 计数的来源解析；生产 Nginx 覆盖 X-Real-IP，客户端伪造头无效 |
+| `CaptchaService` | 4 位数字+大写验证码，5 分钟有效、一次性 | EasyCaptcha 生成，答案存内存 `ConcurrentHashMap`，惰性清理过期并设容量上限 |
 | AI 并发信号量 | 全局 2 | 每个实例最多 2 个 AI 请求同时进行，超了立即 429 |
 | `indexExecutor` | 核心 2、最大 4、队列 100、线程名 `note-index-` | 单篇笔记的索引任务；队列满时提交会失败 |
 | `reindexExecutor` | 单线程、队列 1000、线程名 `note-reindex-` | 全量重建串行执行，避免多用户同时打爆 Ollama |
 | Spring 事件 | `NoteIndexEvent`、`NoteReindexAllEvent` | 事务提交后异步触发；进程重启，队列里未执行的任务丢失 |
 
 排障要点：
+
+- 登录/注册/验证码返回 429：先确认是否真实高频调用；按用户名限流只锁该用户名，按 IP 限流只锁该来源，重启进程会清零。
+- 验证码一直报 CAPTCHA_INVALID：确认前端在每次失败后刷新了验证码（旧 captchaId 必然已作废）；确认请求体带了 captchaId/captchaCode。
 
 - 日志里看到 `note-index-1`、`note-reindex-1` 线程名，说明是异步索引线程，不是请求线程。
 - 笔记一直 `PENDING`：看索引线程是否报错、Ollama 是否可用、队列是否被拒；处理完用 `/api/rag/reindex` 补。
