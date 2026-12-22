@@ -83,11 +83,35 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"alice\",\"password\":\"12345678\"}"))
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.accessToken").value("token"))
                 .andExpect(jsonPath("$.data.user.userId").value("9"))
                 .andExpect(jsonPath("$.data.user.username").doesNotExist());
+    }
+
+    @Test
+    void loginWithoutCaptchaFieldsReturns400() throws Exception {
+        // 旧客户端不带验证码字段的请求体必须被拒绝，防止绕过人机校验
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM_INVALID"));
+    }
+
+    @Test
+    void invalidCaptchaReturns400() throws Exception {
+        when(authService.login(any()))
+                .thenThrow(new BusinessException(ErrorCode.CAPTCHA_INVALID));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"12345678\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"ZZZZ\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CAPTCHA_INVALID"));
     }
 
     @Test
@@ -145,7 +169,8 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"alice\",\"password\":\"wrong-pass\"}"))
+                        .content("{\"username\":\"alice\",\"password\":\"wrong-pass\","
+                                + "\"captchaId\":\"captcha-1\",\"captchaCode\":\"9K7A\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTH_FAILED"));
     }

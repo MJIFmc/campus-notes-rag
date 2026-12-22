@@ -52,6 +52,9 @@ class AuthServiceTest {
     @Mock
     JwtService jwtService;
 
+    @Mock
+    CaptchaService captchaService;
+
     @InjectMocks
     AuthService authService;
 
@@ -155,11 +158,12 @@ class AuthServiceTest {
     @Test
     void loginReturnsToken() {
         User user = existingUser();
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectOne(any())).thenReturn(user);
         when(passwordEncoder.matches("password123", "hashed-password")).thenReturn(true);
         when(jwtService.generate(user)).thenReturn(new JwtToken("jwt-token", 86400));
 
-        AuthResponse response = authService.login(new LoginRequest(" alice ", "password123"));
+        AuthResponse response = authService.login(new LoginRequest(" alice ", "password123", "captcha-1", "9K7A"));
 
         assertThat(response.accessToken()).isEqualTo("jwt-token");
         assertThat(response.expiresIn()).isEqualTo(86400);
@@ -167,11 +171,28 @@ class AuthServiceTest {
     }
 
     @Test
+    void loginRejectsInvalidCaptchaBeforePasswordCheck() {
+        when(captchaService.verify("captcha-1", "ZZZZ")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice", "password123", "captcha-1", "ZZZZ")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.CAPTCHA_INVALID));
+
+        // 验证码不过就不查库、不比对密码，便宜的检查在前
+        verify(userMapper, never()).selectOne(any());
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(jwtService, never()).generate(any(User.class));
+    }
+
+    @Test
     void loginRejectsWrongPassword() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectOne(any())).thenReturn(existingUser());
         when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "wrongpass")))
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice", "wrongpass", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
 
@@ -180,18 +201,22 @@ class AuthServiceTest {
 
     @Test
     void loginRejectsMissingUser() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectOne(any())).thenReturn(null);
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "password123")))
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice", "password123", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
     }
 
     @Test
     void loginRejectsPasswordOverBcryptByteLimit() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectOne(any())).thenReturn(existingUser());
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "密".repeat(25))))
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice", "密".repeat(25), "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
 
@@ -201,11 +226,13 @@ class AuthServiceTest {
 
     @Test
     void loginMapsEncoderIllegalArgumentExceptionToAuthFailed() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(userMapper.selectOne(any())).thenReturn(existingUser());
         when(passwordEncoder.matches(anyString(), anyString()))
                 .thenThrow(new IllegalArgumentException("password exceeds 72 bytes"));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "password123")))
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice", "password123", "captcha-1", "9K7A")))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
 
