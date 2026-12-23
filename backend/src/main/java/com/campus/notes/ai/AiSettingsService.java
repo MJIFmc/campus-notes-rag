@@ -120,23 +120,23 @@ public class AiSettingsService {
         String explicitKey = isBlank(request.apiKey())
                 ? null
                 : AiSettingsValidator.apiKey(request.apiKey());
+        String requestedBaseUrl = isBlank(request.baseUrl())
+                ? null
+                : stripTrailingSlashes(request.baseUrl());
+        String currentBaseUrl = stripTrailingSlashes(current.baseUrl());
         String baseUrl;
         String apiKey;
-        if (isBlank(request.baseUrl())) {
-            baseUrl = stripTrailingSlashes(current.baseUrl());
+        if (requestedBaseUrl == null || requestedBaseUrl.equals(currentBaseUrl)) {
+            // 测试当前生效配置（环境变量配置允许是本机 HTTP 地址）；不把 Key 发往其它地址。
+            baseUrl = currentBaseUrl;
             apiKey = explicitKey == null ? current.apiKey() : explicitKey;
         } else {
-            baseUrl = baseUrlPolicy.validateHttpsPublicUrl(request.baseUrl());
             if (explicitKey == null) {
-                // 未提供新 Key 时，已保存/环境变量 Key 只能发往当前生效的同一个地址。
-                if (!baseUrl.equals(stripTrailingSlashes(current.baseUrl()))) {
-                    throw new BusinessException(ErrorCode.PARAM_INVALID,
-                            "未提供 API Key 时只能测试当前生效的 AI 服务地址");
-                }
-                apiKey = current.apiKey();
-            } else {
-                apiKey = explicitKey;
+                throw new BusinessException(ErrorCode.PARAM_INVALID,
+                        "未提供 API Key 时只能测试当前生效的 AI 服务地址");
             }
+            baseUrl = baseUrlPolicy.validateHttpsPublicUrl(requestedBaseUrl);
+            apiKey = explicitKey;
         }
         if (apiKey == null || apiKey.isBlank()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "请先填写 API Key");
