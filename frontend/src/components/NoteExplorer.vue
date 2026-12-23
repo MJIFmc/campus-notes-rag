@@ -1,16 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import {
-  ChatDotRound,
-  Document,
-  Files,
-  Folder,
-  InfoFilled,
-  Plus,
-  Search,
-  Setting,
-  Share,
-} from '@element-plus/icons-vue'
+import { Document, Folder, Plus, Search } from '@element-plus/icons-vue'
 import type { Folder as FolderRecord, NoteSummary, Tag } from '@/api/notes'
 import { buildNoteTree, type NoteTreeNode } from '@/utils/noteTree'
 
@@ -23,8 +13,6 @@ const props = defineProps<{
   selectedTagId: string | null
   selectedNoteId: string | null
   keyword: string
-  username: string
-  role: string
   loading: boolean
 }>()
 
@@ -37,13 +25,6 @@ const emit = defineEmits<{
   'new-note': []
   'create-folder': []
   'create-tag': []
-  'open-graph': []
-  'open-about': []
-  'open-chat': []
-  'open-search': []
-  'open-files': []
-  'open-settings': []
-  logout: []
 }>()
 
 const treeProps = { label: 'label', children: 'children' } as const
@@ -111,69 +92,6 @@ function handleClearFilters() {
 
 <template>
   <aside class="note-explorer">
-    <header class="explorer-header">
-      <div class="header-title-row">
-        <div class="app-title">校园笔记</div>
-        <el-button
-          class="open-graph-button"
-          link
-          type="primary"
-          :icon="Share"
-          @click="emit('open-graph')"
-        >
-          知识图谱
-        </el-button>
-        <el-button
-          class="open-graph-button"
-          link
-          type="info"
-          :icon="InfoFilled"
-          @click="emit('open-about')"
-        >
-          关于
-        </el-button>
-      </div>
-      <div class="user-row">
-        <span class="username">{{ username }}</span>
-        <el-tag class="role-tag" size="small" type="info">{{ role }}</el-tag>
-        <el-button class="logout-button" link type="danger" @click="emit('logout')">
-          退出登录
-        </el-button>
-      </div>
-      <div class="tool-link-row">
-        <el-button
-          class="tool-link"
-          link
-          type="primary"
-          :icon="ChatDotRound"
-          @click="emit('open-chat')"
-        >
-          AI 问答
-        </el-button>
-        <el-button
-          class="tool-link"
-          link
-          type="primary"
-          :icon="Search"
-          @click="emit('open-search')"
-        >
-          语义搜索
-        </el-button>
-        <el-button class="tool-link" link type="primary" :icon="Files" @click="emit('open-files')">
-          资料
-        </el-button>
-        <el-button
-          class="tool-link"
-          link
-          type="primary"
-          :icon="Setting"
-          @click="emit('open-settings')"
-        >
-          设置
-        </el-button>
-      </div>
-    </header>
-
     <div class="search-section">
       <div class="search-row">
         <el-input
@@ -287,66 +205,8 @@ function handleClearFilters() {
   border-right: 1px solid var(--el-border-color-lighter);
 }
 
-.explorer-header {
-  padding: 16px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.header-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.app-title {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.open-graph-button {
-  flex: 0 0 auto;
-  font-size: 13px;
-}
-
-.user-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.username {
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--el-text-color-regular);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.logout-button {
-  margin-left: auto;
-}
-
-.tool-link-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.tool-link {
-  font-size: 13px;
-}
-
-.tool-link + .tool-link {
-  margin-left: 0;
-}
-
 .search-section {
-  padding: 12px 12px 0;
+  padding: 16px 12px 0;
 }
 
 .search-row {

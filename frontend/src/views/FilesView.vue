@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadRawFile, UploadRequestOptions } from 'element-plus'
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   Delete,
   Document,
@@ -14,6 +12,8 @@ import {
   Refresh,
   UploadFilled,
 } from '@element-plus/icons-vue'
+import AppLayout from '@/components/AppLayout.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import {
   FILE_ACCEPT,
   FILE_ALLOWED_EXTENSIONS,
@@ -28,8 +28,6 @@ import {
   uploadFile,
 } from '@/api/files'
 import type { FileAsset } from '@/api/files'
-
-const router = useRouter()
 
 const files = ref<FileAsset[]>([])
 const loading = ref(true)
@@ -265,24 +263,16 @@ function formatDateTime(value: string): string {
   )
 }
 
-function handleBack() {
-  router.push({ name: 'home' })
-}
 
 onMounted(loadFiles)
 </script>
 
 <template>
-  <div class="files-page">
-    <header class="files-header">
-      <el-button class="back-button" :icon="ArrowLeft" @click="handleBack">返回笔记</el-button>
-      <div class="header-title-group">
-        <h1 class="files-title">课程资料</h1>
-        <span class="files-subtitle">上传、下载与管理你的课程资料</span>
-      </div>
-    </header>
+  <AppLayout>
+    <div class="page-shell">
+      <PageHeader title="课程资料" subtitle="上传、下载与管理你的课程资料" />
 
-    <main class="files-body">
+      <main class="files-body">
       <el-card class="upload-card" shadow="never">
         <template #header>
           <span class="card-title">上传资料</span>
@@ -450,59 +440,18 @@ onMounted(loadFiles)
           </ul>
         </div>
       </el-card>
-    </main>
-  </div>
+      </main>
+    </div>
+  </AppLayout>
 </template>
 
 <style scoped>
-.files-page {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  color: var(--el-text-color-primary);
-  background: var(--el-bg-color-page, #f5f7fa);
-}
-
-.files-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  background: var(--el-bg-color, #fff);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.header-title-group {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-
-.files-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.files-subtitle {
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .files-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  max-width: 1000px;
-  padding: 20px 24px 32px;
-  margin: 0 auto;
 }
 
 .card-title {
@@ -772,19 +721,4 @@ onMounted(loadFiles)
   }
 }
 
-@media (max-width: 640px) {
-  .files-header {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 16px;
-  }
-
-  .files-subtitle {
-    display: none;
-  }
-
-  .files-body {
-    padding: 12px;
-  }
-}
 </style>

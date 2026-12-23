@@ -114,6 +114,7 @@ HTTP 请求
 | 状态 | `src/stores/auth.ts`、`notes.ts` | token 存 `localStorage` 的 `campus_notes_token`，用户信息存 Pinia |
 | 请求封装 | `src/api/http.ts` | axios 实例 `baseURL=/api`（可用 `VITE_API_BASE_URL` 覆盖）；请求拦截器加 Bearer；响应拦截器负责 401 统一登出和错误 message 提取；`apiRequest` 解包 `ApiResponse` 并在 `code !== "OK"` 时抛错；blob 下载单独处理错误体 |
 | 页面 | `src/views/*.vue` | 登录、注册、笔记（编辑器 + 文件树 + 双链面板）、图谱、检索、AI 问答、资料、设置、关于 |
+| 布局 | `src/components/AppLayout.vue`、`PageHeader.vue`、`src/styles/app.css` | 全局顶部导航（桌面横向 / 窄屏抽屉）、用户区与退出登录、统一页面标题与内容宽度（`.page-shell`）、通用加载/空/错误状态（`.page-state`）；笔记页窄屏把侧栏收进「笔记列表」抽屉 |
 | Markdown 渲染 | `src/utils/markdown.ts`、`markdownConfig.ts` | md-editor-v3 + markdown-it（开启内联 HTML、脚注、Wiki 链接插件、Mermaid）；预览前用 DOMPurify 清洗；AI 回答用更严格的清洗策略（禁 `style`/`iframe`/`img`） |
 
 前端不做任何业务规则判断，权限和用户隔离完全以后端为准。
