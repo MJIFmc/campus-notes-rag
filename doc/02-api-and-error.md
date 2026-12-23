@@ -680,14 +680,20 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 }
 ```
 
-- `provider` 仅支持 `deepseek` / `glm`；`baseUrl` 仅支持 http/https 绝对地址，不能带 userinfo、查询参数或片段；`model` 1–100 字符；`apiKey` 1–512 个可见 ASCII 字符。
-- `apiKey` 留空表示保持已保存在线 Key 不变；`clearApiKey: true` 清除在线 Key（回退环境变量 Key）；两者同时出现返回 400 `PARAM_INVALID`。
+- `provider` 仅支持 `deepseek` / `glm`；`model` 1–100 字符；`apiKey` 1–512 个可见 ASCII 字符。
+- `baseUrl` 在**在线配置中只允许公网 HTTPS 地址**：不能带 userinfo、查询参数、片段或 `..` 路径；`localhost`、`*.local`、`*.internal`、回环/私网/链路本地/CGNAT/元数据地址（含解析到这些地址的域名）会被拒绝（400 `PARAM_INVALID`）。本地/Ollama 等内网地址请通过环境变量 `AI_BASE_URL` 配置，该路径不受此限制。
+- **Key 与来源绑定**：在线 Key 绑定到保存时的 `baseUrl` 来源（协议 + 主机 + 生效端口）。修改来源时必须在同一请求中填写新的 `apiKey` 或设置 `clearApiKey: true`，否则返回 400 `PARAM_INVALID`；只修改路径、模型等不改变来源的字段时可以留空 `apiKey` 保留原 Key。
+- **环境变量 Key 回退限制**：在线覆盖存在但没有在线 Key（或密文解密失败）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源时才会回退使用环境变量 Key；否则视为未配置（`configured=false`），避免把环境变量 Key 发往被修改过的主机。
+- `clearApiKey: true` 清除在线 Key，且不能与 `apiKey` 同时出现（否则 400）；`apiKey` 留空且不 clear 表示保持已保存在线 Key 不变。
 - 保存后立即生效，无需重启；在线覆盖优先于环境变量。返回结构与 `GET` 相同，仍只含掩码。
 - 非 `ADMIN` 调用返回 403 `FORBIDDEN`（“仅管理员可以修改 AI 配置”）。
 
 `DELETE /api/ai/settings`（仅 `ADMIN`）：删除在线覆盖（含在线 Key），恢复纯环境变量配置，返回结构与 `GET` 相同。
 
-`POST /api/ai/settings/test`（仅 `ADMIN`）：请求体可带 `provider/baseUrl/model/apiKey` 草稿值（缺省回退当前生效值/已保存 Key），向模型发一次最小请求测试连通性。成功返回 `data: {"ok": true}`；失败返回统一错误结构，`message` 以“连接测试失败：”开头，不包含 Key 或上游响应体。
+`POST /api/ai/settings/test`（仅 `ADMIN`）：请求体可带 `provider/baseUrl/model/apiKey` 草稿值，向模型发一次最小请求测试连通性。成功返回 `data: {"ok": true}`；失败返回统一错误结构，`message` 以“连接测试失败：”开头，不包含 Key 或上游响应体。安全规则：
+
+- 请求未传 `apiKey` 时，只能测试当前生效的同一个 `baseUrl`（可用已保存/环境变量 Key），请求里指定其他 `baseUrl` 会返回 400，避免把旧 Key 发往新地址。
+- 请求传入 `apiKey` 时，可用它测试草稿 `baseUrl`；草稿 `baseUrl` 同样必须满足公网 HTTPS 策略（拒绝私网/回环/元数据地址）。
 
 **管理员初始化**：项目没有用户管理界面，`ADMIN` 需直接改库并让该用户重新登录（JWT 中的 role 才会更新）：
 

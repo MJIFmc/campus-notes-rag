@@ -263,7 +263,11 @@ onMounted(loadSettings)
                   : '请输入 API Key'
               "
             />
-            <div class="key-hint">Key 仅以 AES-GCM 密文保存在服务端，页面不会回显完整值。</div>
+            <div class="key-hint">
+              Key 仅以 AES-GCM
+              密文保存在服务端，页面不会回显完整值；修改服务地址的协议、主机或端口时需重新填写 API
+              Key 或勾选清除在线 Key。
+            </div>
           </el-form-item>
           <el-checkbox v-if="settings.apiKeySource === 'runtime'" v-model="form.clearApiKey">
             清除在线保存的 API Key（回退环境变量）
@@ -286,8 +290,8 @@ onMounted(loadSettings)
             {{ testResult.message }}
           </div>
           <p class="ai-config-hint">
-            保存后立即生效，无需重启；在线配置优先于环境变量。恢复环境变量会删除在线覆盖（包括在线
-            API Key）。
+            保存后立即生效，无需重启；在线配置仅支持公网 HTTPS
+            地址，优先于环境变量。恢复环境变量会删除在线覆盖（包括在线 API Key）。
           </p>
         </el-form>
 

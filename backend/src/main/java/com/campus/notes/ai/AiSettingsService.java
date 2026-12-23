@@ -3,9 +3,9 @@
  * 所属层次：业务层（Service）
  * 代码逻辑：
  * 1. get 读取 AiRuntimeConfigResolver 的结果，返回 provider/baseUrl/model、configured、固定掩码与 Key 来源；不返回明文 Key。
- * 2. update 校验 provider/baseUrl/model/Key，按需加密保存新 Key、保持或清除 Key，写审计日志（只记录操作者与变更字段，不记录 Key）。
+ * 2. update 校验 provider/baseUrl/model/Key（baseUrl 仅允许公网 HTTPS），按需加密保存新 Key、保持或清除 Key；修改 baseUrl 来源时必须同时提供新 Key 或清除 Key，写审计日志（只记录操作者与变更字段，不记录 Key）。方法加了 @Transactional。
  * 3. clear 删除单例覆盖行，恢复环境变量配置，同样写审计日志。
- * 4. testConnection 允许用草稿值（缺省回退当前生效值/已保存 Key）向模型发一次最小请求，失败包装为可读错误，不回显上游响应体。
+ * 4. testConnection 允许用草稿 provider/model 向当前 baseUrl 发一次最小请求；只有请求显式传入 apiKey 时才允许替换 baseUrl，且草稿 baseUrl 必须是公网 HTTPS。失败包装为可读错误，不回显上游响应体。
  * 5. 每次保存/清除后重新读取生效配置，保证下一次模型调用立即使用新配置（无需重启）。
  */
 package com.campus.notes.ai;
@@ -16,6 +16,7 @@ import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.campus.notes.ai.AiRuntimeConfig.ApiKeySource;
 import com.campus.notes.ai.dto.AiSettingsResponse;
@@ -37,22 +38,26 @@ public class AiSettingsService {
     private final AiSettingMapper settingMapper;
     private final AiSettingsCipher cipher;
     private final OpenAiCompatibleChatClient chatClient;
+    private final AiBaseUrlPolicy baseUrlPolicy;
 
     public AiSettingsService(AiConfigProvider configProvider, AiSettingMapper settingMapper,
-                             AiSettingsCipher cipher, OpenAiCompatibleChatClient chatClient) {
+                             AiSettingsCipher cipher, OpenAiCompatibleChatClient chatClient,
+                             AiBaseUrlPolicy baseUrlPolicy) {
         this.configProvider = configProvider;
         this.settingMapper = settingMapper;
         this.cipher = cipher;
         this.chatClient = chatClient;
+        this.baseUrlPolicy = baseUrlPolicy;
     }
 
     public AiSettingsResponse get(AuthUser actor) {
         return toResponse(configProvider.current(), actor);
     }
 
+    @Transactional
     public AiSettingsResponse update(AuthUser actor, AiSettingsUpdateRequest request) {
         String provider = AiSettingsValidator.provider(request.provider());
-        String baseUrl = AiSettingsValidator.baseUrl(request.baseUrl());
+        String baseUrl = baseUrlPolicy.validateHttpsPublicUrl(request.baseUrl());
         String model = AiSettingsValidator.model(request.model());
         String rawKey = request.apiKey() == null ? "" : request.apiKey().trim();
         boolean clear = Boolean.TRUE.equals(request.clearApiKey());
@@ -61,6 +66,12 @@ public class AiSettingsService {
                     "apiKey 与 clearApiKey 不能同时设置");
         }
         String newKey = rawKey.isBlank() ? null : AiSettingsValidator.apiKey(rawKey);
+        AiRuntimeConfig current = configProvider.current();
+        boolean originChanged = !AiBaseUrlPolicy.sameOrigin(current.baseUrl(), baseUrl);
+        if (originChanged && newKey == null && !clear) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "修改服务地址的协议、主机或端口时，需要同时填写新的 API Key 或清除在线 Key");
+        }
 
         AiSetting saved = settingMapper.selectById(AiRuntimeConfigResolver.SINGLETON_ID);
         boolean inserting = saved == null;
@@ -103,15 +114,30 @@ public class AiSettingsService {
         String provider = isBlank(request.provider())
                 ? current.provider()
                 : AiSettingsValidator.provider(request.provider());
-        String baseUrl = isBlank(request.baseUrl())
-                ? AiSettingsValidator.baseUrl(current.baseUrl())
-                : AiSettingsValidator.baseUrl(request.baseUrl());
         String model = isBlank(request.model())
                 ? current.model()
                 : AiSettingsValidator.model(request.model());
-        String apiKey = isBlank(request.apiKey())
-                ? current.apiKey()
+        String explicitKey = isBlank(request.apiKey())
+                ? null
                 : AiSettingsValidator.apiKey(request.apiKey());
+        String baseUrl;
+        String apiKey;
+        if (isBlank(request.baseUrl())) {
+            baseUrl = stripTrailingSlashes(current.baseUrl());
+            apiKey = explicitKey == null ? current.apiKey() : explicitKey;
+        } else {
+            baseUrl = baseUrlPolicy.validateHttpsPublicUrl(request.baseUrl());
+            if (explicitKey == null) {
+                // 未提供新 Key 时，已保存/环境变量 Key 只能发往当前生效的同一个地址。
+                if (!baseUrl.equals(stripTrailingSlashes(current.baseUrl()))) {
+                    throw new BusinessException(ErrorCode.PARAM_INVALID,
+                            "未提供 API Key 时只能测试当前生效的 AI 服务地址");
+                }
+                apiKey = current.apiKey();
+            } else {
+                apiKey = explicitKey;
+            }
+        }
         if (apiKey == null || apiKey.isBlank()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "请先填写 API Key");
         }
@@ -147,5 +173,13 @@ public class AiSettingsService {
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private static String stripTrailingSlashes(String value) {
+        String result = value == null ? "" : value.trim();
+        while (result.endsWith("/")) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result;
     }
 }

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.net.InetAddress;
 import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -47,11 +48,19 @@ class AiSettingsServiceTest {
     OpenAiCompatibleChatClient chatClient;
 
     private final AiSettingsCipher cipher = new AiSettingsCipher("service-test-secret");
+    private final AiBaseUrlPolicy baseUrlPolicy = new AiBaseUrlPolicy(host -> {
+        boolean literal = host.matches("[0-9.]+") || host.contains(":");
+        if (literal) {
+            return InetAddress.getAllByName(host);
+        }
+        return new InetAddress[] { InetAddress.getByName("93.184.216.34") };
+    });
     private AiSettingsService service;
 
     @BeforeEach
     void setUp() {
-        service = new AiSettingsService(configProvider, settingMapper, cipher, chatClient);
+        service = new AiSettingsService(
+                configProvider, settingMapper, cipher, chatClient, baseUrlPolicy);
     }
 
     @Test
@@ -120,14 +129,61 @@ class AiSettingsServiceTest {
         when(configProvider.current()).thenReturn(runtimeConfig("sk-existing", true));
 
         service.update(ADMIN, new AiSettingsUpdateRequest(
-                "glm", "https://open.bigmodel.cn/api/paas/v4", "glm-4.5", "", false));
+                "deepseek", "https://api.deepseek.com", "deepseek-chat-v2", "", false));
 
         ArgumentCaptor<AiSetting> captor = ArgumentCaptor.forClass(AiSetting.class);
         verify(settingMapper).updateById(captor.capture());
         assertThat(captor.getValue().getApiKeyCiphertext()).isEqualTo(existingCiphertext);
         assertThat(captor.getValue().getApiKeyUpdatedAt()).isEqualTo(originalKeyTime);
-        assertThat(captor.getValue().getProvider()).isEqualTo("glm");
+        assertThat(captor.getValue().getProvider()).isEqualTo("deepseek");
         assertThat(captor.getValue().getUpdatedBy()).isEqualTo(1L);
+    }
+
+    @Test
+    void updateRejectsOriginChangeWithoutNewKeyOrClear() {
+        when(configProvider.current()).thenReturn(runtimeConfig("sk-existing", true));
+
+        assertThatThrownBy(() -> service.update(ADMIN, new AiSettingsUpdateRequest(
+                "deepseek", "https://api.example.com/v1", "deepseek-chat", null, false)))
+                .isInstanceOfSatisfying(BusinessException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(ex.getMessage()).contains("API Key");
+                });
+
+        verifyNoInteractions(settingMapper);
+    }
+
+    @Test
+    void updateAllowsOriginChangeWhenKeyIsExplicitlyCleared() {
+        AiSetting existing = existingSetting(cipher.encrypt("sk-existing"));
+        when(configProvider.current()).thenReturn(runtimeConfig("sk-existing", true));
+        when(settingMapper.selectById(1)).thenReturn(existing);
+
+        service.update(ADMIN, new AiSettingsUpdateRequest(
+                "deepseek", "https://api.example.com/v1", "deepseek-chat", null, true));
+
+        ArgumentCaptor<AiSetting> captor = ArgumentCaptor.forClass(AiSetting.class);
+        verify(settingMapper).updateById(captor.capture());
+        assertThat(captor.getValue().getApiKeyCiphertext()).isNull();
+        assertThat(captor.getValue().getBaseUrl()).isEqualTo("https://api.example.com/v1");
+    }
+
+    @Test
+    void updateRejectsPrivateOrInsecureBaseUrl() {
+        assertThatThrownBy(() -> service.update(ADMIN, new AiSettingsUpdateRequest(
+                "deepseek", "http://93.184.216.34", "m", "sk-abc", null)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+        assertThatThrownBy(() -> service.update(ADMIN, new AiSettingsUpdateRequest(
+                "deepseek", "https://127.0.0.1/v1", "m", "sk-abc", null)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+        assertThatThrownBy(() -> service.update(ADMIN, new AiSettingsUpdateRequest(
+                "deepseek", "https://169.254.169.254/latest", "m", "sk-abc", null)))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        verifyNoInteractions(settingMapper, configProvider);
     }
 
     @Test
@@ -189,21 +245,61 @@ class AiSettingsServiceTest {
     }
 
     @Test
-    void testConnectionUsesDraftValuesAndSavedKeyWithoutPersisting() {
+    void testConnectionUsesDraftProviderAndModelWithSavedKeyForCurrentBaseUrl() {
         when(configProvider.current()).thenReturn(runtimeConfig("saved-secret", false));
         when(chatClient.chat(any(AiRuntimeConfig.class), anyString(), anyString(), anyInt(), anyInt()))
                 .thenReturn("OK");
 
         service.testConnection(ADMIN, new AiSettingsTestRequest(
-                "glm", "https://draft.example.com/v1/", "draft-model", null));
+                "glm", null, "draft-model", null));
 
         ArgumentCaptor<AiRuntimeConfig> captor = ArgumentCaptor.forClass(AiRuntimeConfig.class);
         verify(chatClient).chat(captor.capture(), anyString(), anyString(), eq(8), eq(15));
         assertThat(captor.getValue().provider()).isEqualTo("glm");
-        assertThat(captor.getValue().baseUrl()).isEqualTo("https://draft.example.com/v1");
+        assertThat(captor.getValue().baseUrl()).isEqualTo("https://api.deepseek.com");
         assertThat(captor.getValue().model()).isEqualTo("draft-model");
         assertThat(captor.getValue().apiKey()).isEqualTo("saved-secret");
         verifyNoInteractions(settingMapper);
+    }
+
+    @Test
+    void testConnectionUsesExplicitKeyWithDraftBaseUrl() {
+        when(configProvider.current()).thenReturn(runtimeConfig("saved-secret", false));
+        when(chatClient.chat(any(AiRuntimeConfig.class), anyString(), anyString(), anyInt(), anyInt()))
+                .thenReturn("OK");
+
+        service.testConnection(ADMIN, new AiSettingsTestRequest(
+                "glm", "https://draft.example.com/v1/", "draft-model", "sk-draft-key"));
+
+        ArgumentCaptor<AiRuntimeConfig> captor = ArgumentCaptor.forClass(AiRuntimeConfig.class);
+        verify(chatClient).chat(captor.capture(), anyString(), anyString(), eq(8), eq(15));
+        assertThat(captor.getValue().baseUrl()).isEqualTo("https://draft.example.com/v1");
+        assertThat(captor.getValue().apiKey()).isEqualTo("sk-draft-key");
+        verifyNoInteractions(settingMapper);
+    }
+
+    @Test
+    void testConnectionRejectsDifferentBaseUrlWithoutExplicitKey() {
+        when(configProvider.current()).thenReturn(runtimeConfig("saved-secret", false));
+
+        assertThatThrownBy(() -> service.testConnection(ADMIN, new AiSettingsTestRequest(
+                null, "https://draft.example.com/v1", null, null)))
+                .isInstanceOfSatisfying(BusinessException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(ex.getMessage()).contains("未提供 API Key");
+                });
+        verifyNoInteractions(chatClient);
+    }
+
+    @Test
+    void testConnectionRejectsPrivateBaseUrlEvenWithExplicitKey() {
+        when(configProvider.current()).thenReturn(runtimeConfig("saved-secret", false));
+
+        assertThatThrownBy(() -> service.testConnection(ADMIN, new AiSettingsTestRequest(
+                "deepseek", "https://127.0.0.1/v1", "m", "sk-draft-key")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+        verifyNoInteractions(chatClient);
     }
 
     @Test

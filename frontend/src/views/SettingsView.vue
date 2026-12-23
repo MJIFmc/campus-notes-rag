@@ -102,7 +102,6 @@ async function handleReindex() {
   }
 }
 
-
 function handleOpenSearch() {
   router.push({ name: 'search' })
 }
@@ -131,92 +130,92 @@ onBeforeUnmount(() => {
       </PageHeader>
 
       <main v-loading="loading" class="settings-body">
-      <el-alert
-        class="config-notice"
-        type="info"
-        :closable="false"
-        show-icon
-        title="配置分为在线可编辑（AI）与只读（RAG / 索引）两部分"
-        description="AI 配置保存后立即生效，无需重启；RAG 与索引配置由后端环境变量统一管理，本页只读展示。"
-      />
+        <el-alert
+          class="config-notice"
+          type="info"
+          :closable="false"
+          show-icon
+          title="配置分为在线可编辑（AI）与只读（RAG / 索引）两部分"
+          description="AI 配置保存后立即生效，无需重启；RAG 与索引配置由后端环境变量统一管理，本页只读展示。"
+        />
 
-      <el-card class="settings-card">
-        <template #header>
-          <div class="card-header">
-            <h2 class="card-title">RAG / 索引配置</h2>
-            <el-tag size="small" type="info" effect="plain">只读</el-tag>
+        <el-card class="settings-card">
+          <template #header>
+            <div class="card-header">
+              <h2 class="card-title">RAG / 索引配置</h2>
+              <el-tag size="small" type="info" effect="plain">只读</el-tag>
+            </div>
+          </template>
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="提供方">
+              {{ settings?.provider ?? '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="服务地址">
+              {{ settings?.baseUrl ?? '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="模型">
+              {{ settings?.model ?? '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="向量维度">
+              {{ settings ? `${settings.dimension} 维` : '—' }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-card>
+
+        <AiConfigCard />
+
+        <el-card class="settings-card">
+          <template #header>
+            <div class="card-header">
+              <h2 class="card-title">索引状态</h2>
+              <el-button
+                link
+                type="primary"
+                :icon="Refresh"
+                :loading="refreshing"
+                :disabled="loading"
+                @click="refreshSettings"
+              >
+                刷新
+              </el-button>
+            </div>
+          </template>
+
+          <div v-if="loadError && !settings" class="settings-state">
+            <el-empty :description="`设置加载失败：${loadError}`">
+              <el-button type="primary" @click="loadSettings">重试</el-button>
+            </el-empty>
           </div>
-        </template>
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="提供方">
-            {{ settings?.provider ?? '—' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="服务地址">
-            {{ settings?.baseUrl ?? '—' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="模型">
-            {{ settings?.model ?? '—' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="向量维度">
-            {{ settings ? `${settings.dimension} 维` : '—' }}
-          </el-descriptions-item>
-        </el-descriptions>
-      </el-card>
+          <div v-else class="index-grid">
+            <div v-for="stat in indexStats" :key="stat.key" class="index-stat">
+              <span class="index-label">{{ stat.label }}</span>
+              <span class="index-value" :class="`is-${stat.tone}`">{{ stat.value }}</span>
+            </div>
+          </div>
+        </el-card>
 
-      <AiConfigCard />
-
-      <el-card class="settings-card">
-        <template #header>
-          <div class="card-header">
-            <h2 class="card-title">索引状态</h2>
+        <el-card class="settings-card">
+          <template #header>
+            <h2 class="card-title">索引维护</h2>
+          </template>
+          <p class="maintenance-text">
+            重建会为当前账号的全部非空笔记重新切分并生成向量。索引在后台异步执行，不影响笔记编辑与其他功能。
+          </p>
+          <div class="maintenance-actions">
             <el-button
-              link
               type="primary"
               :icon="Refresh"
-              :loading="refreshing"
+              :loading="reindexing"
               :disabled="loading"
-              @click="refreshSettings"
+              @click="handleReindex"
             >
-              刷新
+              重建全部索引
             </el-button>
+            <span v-if="queuedCount !== null" class="queued-note">
+              已加入队列：{{ queuedCount }} 篇笔记，索引状态将稍后自动刷新。
+            </span>
           </div>
-        </template>
-
-        <div v-if="loadError && !settings" class="settings-state">
-          <el-empty :description="`设置加载失败：${loadError}`">
-            <el-button type="primary" @click="loadSettings">重试</el-button>
-          </el-empty>
-        </div>
-        <div v-else class="index-grid">
-          <div v-for="stat in indexStats" :key="stat.key" class="index-stat">
-            <span class="index-label">{{ stat.label }}</span>
-            <span class="index-value" :class="`is-${stat.tone}`">{{ stat.value }}</span>
-          </div>
-        </div>
-      </el-card>
-
-      <el-card class="settings-card">
-        <template #header>
-          <h2 class="card-title">索引维护</h2>
-        </template>
-        <p class="maintenance-text">
-          重建会为当前账号的全部非空笔记重新切分并生成向量。索引在后台异步执行，不影响笔记编辑与其他功能。
-        </p>
-        <div class="maintenance-actions">
-          <el-button
-            type="primary"
-            :icon="Refresh"
-            :loading="reindexing"
-            :disabled="loading"
-            @click="handleReindex"
-          >
-            重建全部索引
-          </el-button>
-          <span v-if="queuedCount !== null" class="queued-note">
-            已加入队列：{{ queuedCount }} 篇笔记，索引状态将稍后自动刷新。
-          </span>
-        </div>
-      </el-card>
+        </el-card>
       </main>
     </div>
   </AppLayout>

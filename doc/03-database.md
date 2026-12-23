@@ -230,7 +230,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 |---|---|---|---|---|
 | `setting_id` | TINYINT | 否 | — | 主键，固定为 1；CHECK 约束保证单行 |
 | `provider` | VARCHAR(32) | 否 | — | `deepseek` / `glm` |
-| `base_url` | VARCHAR(500) | 否 | — | OpenAI 兼容服务地址（http/https） |
+| `base_url` | VARCHAR(500) | 否 | — | OpenAI 兼容服务地址；在线配置仅允许公网 HTTPS |
 | `model` | VARCHAR(100) | 否 | — | 模型名 |
 | `api_key_ciphertext` | TEXT | 是 | NULL | `v1:<base64(iv+ciphertext+tag)>`，AES-256-GCM；NULL 表示不覆盖 Key |
 | `api_key_updated_at` | DATETIME | 是 | NULL | 在线 Key 最近更新时间 |

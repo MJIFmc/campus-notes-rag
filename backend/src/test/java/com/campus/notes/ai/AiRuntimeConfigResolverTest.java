@@ -73,6 +73,7 @@ class AiRuntimeConfigResolverTest {
     @Test
     void runtimeRowWithoutKeyFallsBackToEnvironmentKey() {
         properties.setApiKey("env-key");
+        properties.setBaseUrl("https://api.example.com");
         when(settingMapper.selectById(1)).thenReturn(setting("https://api.example.com", "m", null));
 
         AiRuntimeConfig config = resolver.current();
@@ -83,8 +84,35 @@ class AiRuntimeConfigResolverTest {
     }
 
     @Test
+    void runtimeRowWithoutKeyDoesNotSendEnvironmentKeyToDifferentOrigin() {
+        properties.setApiKey("env-key");
+        properties.setBaseUrl("https://api.deepseek.com");
+        when(settingMapper.selectById(1)).thenReturn(setting("https://api.example.com", "m", null));
+
+        AiRuntimeConfig config = resolver.current();
+
+        assertThat(config.apiKey()).isEmpty();
+        assertThat(config.apiKeySource()).isEqualTo(AiRuntimeConfig.ApiKeySource.NONE);
+        assertThat(config.configured()).isFalse();
+        assertThat(config.runtimeOverride()).isTrue();
+    }
+
+    @Test
+    void envKeyIsNotReusedWhenOnlySchemeChanges() {
+        properties.setApiKey("env-key");
+        properties.setBaseUrl("https://api.example.com");
+        when(settingMapper.selectById(1)).thenReturn(setting("http://api.example.com", "m", null));
+
+        AiRuntimeConfig config = resolver.current();
+
+        assertThat(config.apiKey()).isEmpty();
+        assertThat(config.apiKeySource()).isEqualTo(AiRuntimeConfig.ApiKeySource.NONE);
+    }
+
+    @Test
     void unreadableCiphertextFallsBackWithoutBreakingRequests() {
         properties.setApiKey("env-key");
+        properties.setBaseUrl("https://api.example.com");
         when(settingMapper.selectById(1)).thenReturn(
                 setting("https://api.example.com", "m", "v1:this-is-not-valid"));
 

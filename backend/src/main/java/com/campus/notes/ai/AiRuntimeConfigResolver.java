@@ -56,9 +56,15 @@ public class AiRuntimeConfigResolver implements AiConfigProvider {
         if (!runtimeKey.isBlank()) {
             apiKey = runtimeKey;
             source = ApiKeySource.RUNTIME;
-        } else {
+        } else if (!environmentKey.isBlank()
+                && AiBaseUrlPolicy.sameOrigin(saved.getBaseUrl(), properties.getBaseUrl())) {
+            // 环境变量 Key 只允许发往环境变量配置的同一个来源（协议+主机+端口），
+            // 避免在线覆盖把 baseUrl 指向别处后把环境 Key 带出去。
             apiKey = environmentKey;
-            source = environmentKey.isBlank() ? ApiKeySource.NONE : ApiKeySource.ENVIRONMENT;
+            source = ApiKeySource.ENVIRONMENT;
+        } else {
+            apiKey = "";
+            source = ApiKeySource.NONE;
         }
         return new AiRuntimeConfig(
                 normalize(saved.getProvider()),
