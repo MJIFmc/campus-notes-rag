@@ -8,7 +8,8 @@
  * 3. 第二个用例使用内部自定义 MutableClock 推进 5 分钟，断言窗口滑动（或重置）后同一 key 重新放行。
  * 4. 字符串键用例验证登录按用户名、验证码按 IP 分别计数互不干扰；注册用例验证 10 次/小时窗口到期后恢复；
  *    Long 重载用例验证与等值字符串键共用计数，既有 AI/RAG 调用语义不变。
- * 5. 内部静态类 MutableClock 继承 Clock，仅实现 getZone / withZone / instant，通过 advance 方法手动前移时间，避免测试中 sleep。
+ * 5. 容量/清理用例验证 maxEntries 限制、过期窗口惰性清理且区分各 Action 窗口长度；isLimited 用例验证查询不推进计数、过期后复位。
+ * 6. 内部静态类 MutableClock 继承 Clock，仅实现 getZone / withZone / instant，通过 advance 方法手动前移时间，避免测试中 sleep。
  */
 package com.campus.notes.common;
 
@@ -89,6 +90,53 @@ class RateLimitServiceTest {
         assertThat(limiter.tryAcquire(1L, Action.RAG_REINDEX)).isTrue();
         // Long 重载与等值 String 键共用同一计数窗口，既有 AI/RAG 调用语义不变
         assertThat(limiter.tryAcquire("1", Action.RAG_REINDEX)).isFalse();
+    }
+
+    @Test
+    void boundsMapSizeAndPurgesExpiredKeys() {
+        MutableClock clock = new MutableClock(START);
+        RateLimitService limiter = new RateLimitService(clock, 3);
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(limiter.tryAcquire("random:" + i, Action.RAG_SEARCH)).isTrue();
+        }
+        assertThat(limiter.trackedKeyCount()).isEqualTo(3);
+
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(limiter.tryAcquire("after-cleanup", Action.RAG_SEARCH)).isTrue();
+        assertThat(limiter.trackedKeyCount()).isEqualTo(1);
+    }
+
+    @Test
+    void cleanupRespectsPerActionWindowLength() {
+        MutableClock clock = new MutableClock(START);
+        RateLimitService limiter = new RateLimitService(clock, 10);
+
+        limiter.tryAcquire("register:1.2.3.4", Action.REGISTER);
+        limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN);
+        clock.advance(Duration.ofMinutes(2));
+        limiter.tryAcquire("captcha:1.2.3.4", Action.CAPTCHA);
+
+        // 登录窗口 1 分钟已过期被清理；注册窗口 1 小时仍保留
+        assertThat(limiter.trackedKeyCount()).isEqualTo(2);
+    }
+
+    @Test
+    void isLimitedChecksWithoutIncrementingAndResetsAfterWindow() {
+        MutableClock clock = new MutableClock(START);
+        RateLimitService limiter = new RateLimitService(clock);
+
+        for (int i = 0; i < 10; i++) {
+            assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+        }
+        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+        assertThat(limiter.isLimited("login:ip:1.2.3.5", Action.LOGIN)).isFalse();
+        // 查询不会额外推进计数（仍保持 10 次）
+        assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
+
+        clock.advance(Duration.ofMinutes(2));
+        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
+        assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
     }
 
     private static final class MutableClock extends Clock {
