@@ -35,7 +35,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.web.client.RestClient;
 
 @ExtendWith(MockitoExtension.class)
 class AiFaultToleranceTest {
@@ -88,8 +87,17 @@ class AiFaultToleranceTest {
         properties.setApiKey("stub-test-key");
         properties.setModel("stub-model");
         properties.setTimeoutSeconds(timeoutSeconds);
-        OpenAiCompatibleChatClient client = new OpenAiCompatibleChatClient(RestClient.builder(), properties);
-        return new AiChatService(ragSearchService, client, properties);
+        AiRuntimeConfig config = new AiRuntimeConfig(
+                "deepseek",
+                "http://127.0.0.1:" + port,
+                "stub-model",
+                "stub-test-key",
+                AiRuntimeConfig.ApiKeySource.RUNTIME,
+                false,
+                null);
+        OpenAiCompatibleChatClient client = new OpenAiCompatibleChatClient(
+                () -> config, properties);
+        return new AiChatService(ragSearchService, client);
     }
 
     private void stubRagHit() {

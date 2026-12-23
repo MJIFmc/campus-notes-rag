@@ -127,6 +127,7 @@ SPRING_APPLICATION_JSON='{"embedding":{"base-url":"http://ollama:11434"}}'
 | `ai.glm-api-key` | 空 | `GLM_API_KEY` | **是** |
 | `ai.timeout-seconds` | `120` | `AI_TIMEOUT_SECONDS` | 否 |
 | `ai.max-tokens` | `1024` | `AI_MAX_TOKENS` | 否 |
+| `ai.settings-encryption-key` | 空（回退 `jwt.secret`） | `AI_SETTINGS_ENCRYPTION_KEY` | **是** |
 
 Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 
@@ -134,7 +135,9 @@ Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 2. 否则按 `AI_PROVIDER` 选：`glm` 用 `GLM_API_KEY`，`deepseek` 用 `DEEPSEEK_API_KEY`；
 3. 供应商不是这两个之一时返回空，等于未配置。
 
-不会把两个厂商的 Key 同时发出去，`/api/ai/settings` 只返回 `configured` 布尔值，不返回 Key。
+不会把两个厂商的 Key 同时发出去。
+
+**在线配置优先级**：管理员在设置页保存的 `ai_setting` 单行覆盖（provider/baseUrl/model/加密 Key）优先于环境变量；没有在线覆盖行时使用上表环境变量与默认值。在线覆盖存在但未保存在线 Key（或密文因加密密钥更换无法解密）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源（协议+主机+生效端口）时才回退 `effectiveApiKey()`，否则视为未配置，防止环境变量 Key 被发往其它主机。修改在线 `baseUrl` 的来源时必须同时提交新的 `apiKey` 或 `clearApiKey`。在线 `baseUrl` 仅允许公网 HTTPS（拒绝 localhost/私网/链路本地/元数据地址及解析到这些地址的域名）；本地或内网模型服务请保持用 `AI_BASE_URL` 环境变量配置。`GET/PATCH/DELETE /api/ai/settings` 只返回固定掩码与 Key 来源，不返回 Key。在线 Key 用 AES-256-GCM 加密，密钥来自 `AI_SETTINGS_ENCRYPTION_KEY`（未配置时回退 `JWT_SECRET`）；生产建议单独设置并妥善备份，更换后需要在设置页重新填写 Key。
 
 ### 3.6 JWT
 

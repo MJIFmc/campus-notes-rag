@@ -1,6 +1,6 @@
 # 03 数据库设计与规范
 
-后端持久层是 MySQL 8 + MyBatis-Plus，表结构由 Flyway 管理，迁移脚本在 `backend/src/main/resources/db/migration/`。本文写清 8 张表的结构、索引为什么这么建、删除和并发怎么处理，以及改表要守什么规矩。
+后端持久层是 MySQL 8 + MyBatis-Plus，表结构由 Flyway 管理，迁移脚本在 `backend/src/main/resources/db/migration/`。本文写清 9 张表的结构、索引为什么这么建、删除和并发怎么处理，以及改表要守什么规矩。
 
 ## 1. 实例与连接
 
@@ -48,6 +48,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 ```
 
 关系说明：
+- 另有全局单例表 `ai_setting`（不与 `user` 建外键，`updated_by` 仅作审计），保存管理员在线覆盖的 AI 配置，见 4.9。
 
 - 一个用户有多个文件夹、标签、笔记、资料、分块、链接。
 - `folder.parent_id` 自引用构成树，最深 5 层（应用层限制）。
@@ -68,6 +69,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 | `note_link` | 双链有向边 | `link_id` | `uk_note_link_source_target`、`idx_note_link_user`、`idx_note_link_target` | V3 |
 | `note_chunk` | 切块与向量 | `chunk_id` | `uk_note_chunk_note_index(note_id,chunk_index)`、`idx_note_chunk_user`、`idx_note_chunk_note` | V4 |
 | `file_asset` | 资料元数据（文件本体在磁盘） | `file_id` | `uk_file_asset_stored_name`、`idx_file_asset_user_created`、`idx_file_asset_user_sort` | V5、V6 |
+| `ai_setting` | 在线 AI 全局配置覆盖（单行） | `setting_id` | PK / CHECK 单行 | V7 |
 
 ## 4. 表结构明细
 
@@ -222,6 +224,22 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 
 排序约定：列表按 `sort_order ASC, file_id DESC`。V6 回填按 `created_at DESC, file_id DESC` 生成 0 起始序号，升级前后顺序不变；新上传取当前最小值减一，显示在最前面；重排把提交顺序写成 0..n-1；删除不重排、允许空洞。
 
+### 4.9 ai_setting
+
+| 列 | 类型 | 空 | 默认 | 说明 |
+|---|---|---|---|---|
+| `setting_id` | TINYINT | 否 | — | 主键，固定为 1；CHECK 约束保证单行 |
+| `provider` | VARCHAR(32) | 否 | — | `deepseek` / `glm` |
+| `base_url` | VARCHAR(500) | 否 | — | OpenAI 兼容服务地址；在线配置仅允许公网 HTTPS |
+| `model` | VARCHAR(100) | 否 | — | 模型名 |
+| `api_key_ciphertext` | TEXT | 是 | NULL | `v1:<base64(iv+ciphertext+tag)>`，AES-256-GCM；NULL 表示不覆盖 Key |
+| `api_key_updated_at` | DATETIME | 是 | NULL | 在线 Key 最近更新时间 |
+| `updated_by` | BIGINT | 是 | NULL | 最后修改者 user_id（仅审计，不建外键） |
+| `updated_at` | DATETIME | 否 | CURRENT_TIMESTAMP | 最后修改时间 |
+
+- 该表没有外键；`setting_id` 的 `chk_ai_setting_singleton` 确保只有一行。删除该行即恢复环境变量配置。
+- 明文 Key 不入库、不写日志、不出现在任何接口响应中；加密密钥为 `AI_SETTINGS_ENCRYPTION_KEY`，未配置时回退 `JWT_SECRET`。
+
 ## 5. 设计约定
 
 ### 主键
@@ -274,13 +292,13 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 ### 现状
 
 - 位置：`backend/src/main/resources/db/migration/`
-- 已执行：`V1__create_user.sql`、`V2__create_note_folder_tag.sql`、`V3__create_note_link.sql`、`V4__create_note_chunk.sql`、`V5__create_file_asset.sql`、`V6__add_file_asset_sort_order.sql`
+- 已执行：`V1__create_user.sql`、`V2__create_note_folder_tag.sql`、`V3__create_note_link.sql`、`V4__create_note_chunk.sql`、`V5__create_file_asset.sql`、`V6__add_file_asset_sort_order.sql`、`V7__create_ai_setting.sql`
 - Flyway 在应用启动时自动执行，记录在 `flyway_schema_history` 表，校验和（checksum）会存下来。
 
 ### 必须遵守
 
 1. **已执行过的脚本不能改**，改一个空格都会导致 checksum 校验失败、应用起不来。
-2. 新变更新建脚本，命名 `V<下一个序号>__<小写下划线描述>.sql`，例如 `V7__add_note_pin.sql`。序号不能跳号也不能重复。
+2. 新变更新建脚本，命名 `V<下一个序号>__<小写下划线描述>.sql`，例如 `V8__add_note_pin.sql`。序号不能跳号也不能重复。
 3. 一个脚本只做一件事（建表、加列、加索引分开），方便定位和回滚判断。
 4. 脚本必须是幂等的思路：Flyway 保证只执行一次，但人工在测试库重放时要能看懂依赖顺序。
 5. 每次迁移都要在本地和测试库先跑，再进生产；生产执行前备份数据库。
@@ -300,7 +318,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 ```sql
 DROP DATABASE IF EXISTS campus_notes;
 CREATE DATABASE campus_notes CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
--- 重启后端，Flyway 会按 V1–V6 重建所有表
+-- 重启后端，Flyway 会按 V1–V7 重建所有表
 ```
 
 开发库被清空后，账号也要重建（`campus` 用户），否则后端连不上。

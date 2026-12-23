@@ -1,15 +1,24 @@
 /**
- * 文件作用：AI 配置查询接口的响应体，向前端展示当前模型配置以及服务端是否已配置密钥
+ * 文件作用：AI 配置查询/更新接口的响应体，展示生效配置、Key 是否已配置与来源，但永不返回明文 Key。
  * 所属层次：数据传输对象（DTO/record）
  * 代码逻辑：
- * 1. 携带 provider、baseUrl、model 三项非敏感配置，用于前端展示正在使用的模型与地址。
- * 2. configured 为布尔值，由 effectiveApiKey 是否非空计算得出，避免把 API Key 本身返回给前端。
+ * 1. provider/baseUrl/model/configured 为生效值；apiKeyMasked 在已配置时是固定掩码，不与真实 Key 有任何关联。
+ * 2. apiKeySource 取值 runtime/environment/none，说明 Key 来自在线配置、环境变量还是未配置。
+ * 3. runtimeOverride 表示是否存在在线覆盖；canEdit 只在当前登录用户为 ADMIN 时为 true。
+ * 4. updatedAt 为在线覆盖最近保存时间，无覆盖时为 null。
  */
 package com.campus.notes.ai.dto;
+
+import java.time.LocalDateTime;
 
 public record AiSettingsResponse(
         String provider,
         String baseUrl,
         String model,
-        boolean configured) {
+        boolean configured,
+        String apiKeyMasked,
+        String apiKeySource,
+        boolean runtimeOverride,
+        boolean canEdit,
+        LocalDateTime updatedAt) {
 }
