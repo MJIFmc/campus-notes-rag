@@ -10,6 +10,10 @@
  */
 package com.campus.notes.auth;
 
+import java.util.Arrays;
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -44,11 +48,19 @@ public class AuthController {
 
     private final RateLimitService rateLimitService;
 
+    private final List<String> trustedProxies;
+
     public AuthController(AuthService authService, CaptchaService captchaService,
-                          RateLimitService rateLimitService) {
+                          RateLimitService rateLimitService,
+                          @Value("${app.trusted-proxies:}") String trustedProxies) {
         this.authService = authService;
         this.captchaService = captchaService;
         this.rateLimitService = rateLimitService;
+        this.trustedProxies = trustedProxies == null ? List.of()
+                : Arrays.stream(trustedProxies.split(","))
+                        .map(String::trim)
+                        .filter(value -> !value.isEmpty())
+                        .toList();
     }
 
     // 获取图像验证码（公开接口，no-store 防止缓存旧图；按来源 IP 限流防刷）
@@ -70,7 +82,8 @@ public class AuthController {
             HttpServletRequest request,
             @Valid @RequestBody RegisterRequest body) {
         // 按来源 IP 限流（注册前先做便宜的检查），防批量灌号
-        if (!rateLimitService.tryAcquire("register:" + ClientIpResolver.resolve(request),
+        if (!rateLimitService.tryAcquire(
+                "register:" + ClientIpResolver.resolve(request, trustedProxies),
                 RateLimitService.Action.REGISTER)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "注册请求过于频繁，请稍后重试");
         }
@@ -86,7 +99,8 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
         // 解析来源 IP 传给服务层；限流在服务层验证码校验通过后执行，避免无效验证码消耗登录配额
-        return ApiResponse.ok(authService.login(request, ClientIpResolver.resolve(httpRequest)));
+        return ApiResponse.ok(authService.login(
+                request, ClientIpResolver.resolve(httpRequest, trustedProxies)));
     }
 
     // 查询当前用户信息
@@ -103,7 +117,8 @@ public class AuthController {
 
     // 验证码接口的按 IP 限流：图像生成有一定 CPU 成本，防止被脚本刷爆
     private void requireCaptchaQuota(HttpServletRequest request) {
-        if (!rateLimitService.tryAcquire("captcha:" + ClientIpResolver.resolve(request),
+        if (!rateLimitService.tryAcquire(
+                "captcha:" + ClientIpResolver.resolve(request, trustedProxies),
                 RateLimitService.Action.CAPTCHA)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "验证码请求过于频繁，请稍后重试");
         }
