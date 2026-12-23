@@ -12,6 +12,7 @@ package com.campus.notes.file;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -49,6 +50,16 @@ public class FileStorageService {
 
     private static final Logger log = LoggerFactory.getLogger(FileStorageService.class);
     private static final String DEFAULT_CONTENT_TYPE = "application/octet-stream";
+    private static final int SNIFF_BYTES = 8192;
+    private static final Map<String, String> FIXED_CONTENT_TYPES = Map.of(
+            "pdf", "application/pdf",
+            "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "txt", "text/plain",
+            "md", "text/markdown",
+            "png", "image/png",
+            "jpg", "image/jpeg",
+            "jpeg", "image/jpeg",
+            "webp", "image/webp");
 
     private final FileAssetMapper fileAssetMapper;
     private final FileStorageProperties properties;
@@ -134,6 +145,7 @@ public class FileStorageService {
         Path userDirectory = userDirectory(uploadRoot, userId);
         Path target = storedPath(userDirectory, storedName);
         List<FileAsset> existing = enforceUserQuota(userId, file.getSize());
+        validateContent(file, extension);
         try (InputStream input = file.getInputStream()) {
             // Without REPLACE_EXISTING this is a create-new copy and will not follow an
             // existing target, including a symbolic link.
@@ -149,7 +161,7 @@ public class FileStorageService {
         asset.setUserId(userId);
         asset.setOriginalName(originalName);
         asset.setStoredName(storedName);
-        asset.setContentType(contentType(file.getContentType()));
+        asset.setContentType(fixedContentType(extension));
         asset.setSizeBytes(file.getSize());
         asset.setSortOrder(nextSortOrder(existing));
         asset.setCreatedAt(LocalDateTime.now());
@@ -175,7 +187,7 @@ public class FileStorageService {
             return new FileDownload(
                     new FileSystemResource(realTarget),
                     asset.getOriginalName(),
-                    contentType(asset.getContentType()),
+                    fixedContentType(extensionOf(asset.getOriginalName())),
                     Files.size(realTarget));
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
@@ -360,10 +372,53 @@ public class FileStorageService {
         return fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
-    private static String contentType(String contentType) {
-        return contentType == null || contentType.isBlank()
-                ? DEFAULT_CONTENT_TYPE
-                : contentType;
+    private static void validateContent(MultipartFile file, String extension) {
+        byte[] header;
+        try (InputStream input = file.getInputStream()) {
+            header = input.readNBytes(SNIFF_BYTES);
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
+        }
+        boolean valid = switch (extension) {
+            case "pdf" -> matchesAt(header, 0, "%PDF-".getBytes(StandardCharsets.US_ASCII));
+            case "docx" -> matchesAt(header, 0, new byte[] {0x50, 0x4b, 0x03, 0x04});
+            case "png" -> matchesAt(header, 0,
+                    new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a});
+            case "jpg", "jpeg" -> matchesAt(header, 0,
+                    new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff});
+            case "webp" -> matchesAt(header, 0, "RIFF".getBytes(StandardCharsets.US_ASCII))
+                    && matchesAt(header, 8, "WEBP".getBytes(StandardCharsets.US_ASCII));
+            case "txt", "md" -> !containsNul(header);
+            default -> false;
+        };
+        if (!valid) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "文件内容与扩展名不匹配");
+        }
+    }
+
+    private static boolean matchesAt(byte[] data, int offset, byte[] magic) {
+        if (data.length < offset + magic.length) {
+            return false;
+        }
+        for (int i = 0; i < magic.length; i++) {
+            if (data[offset + i] != magic[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean containsNul(byte[] header) {
+        for (byte value : header) {
+            if (value == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String fixedContentType(String extension) {
+        return FIXED_CONTENT_TYPES.getOrDefault(extension, DEFAULT_CONTENT_TYPE);
     }
 
     private static FileResponse toResponse(FileAsset asset) {
