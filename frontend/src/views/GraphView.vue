@@ -12,6 +12,8 @@ import type { TooltipComponentOption } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { getGraph } from '@/api/graph'
 import type { GraphData } from '@/api/graph'
+import { buildGraphLinks, formatGraphTooltip } from '@/utils/graph'
+import type { GraphTooltipParams } from '@/utils/graph'
 
 use([GraphChart, TooltipComponent, SVGRenderer])
 
@@ -38,6 +40,7 @@ function buildOption(data: GraphData): GraphOption {
     tooltip: {
       trigger: 'item',
       confine: true,
+      formatter: (params: unknown) => formatGraphTooltip(params as GraphTooltipParams, data),
     },
     series: [
       {
@@ -60,13 +63,13 @@ function buildOption(data: GraphData): GraphOption {
         labelLayout: {
           hideOverlap: true,
         },
+        // Direction is fixed by the backend: referencing note -> referenced note.
         edgeSymbol: ['none', 'arrow'],
-        edgeSymbolSize: 5,
+        edgeSymbolSize: 8,
         lineStyle: {
-          color: '#c0c4cc',
-          width: 0.8,
-          opacity: 0.3,
-          curveness: 0.05,
+          color: '#8c939d',
+          width: 1.4,
+          opacity: 0.65,
         },
         itemStyle: {
           color: '#409eff',
@@ -76,7 +79,7 @@ function buildOption(data: GraphData): GraphOption {
         emphasis: {
           focus: 'adjacency',
           label: { fontWeight: 'bold' },
-          lineStyle: { color: '#409eff', width: 2, opacity: 1 },
+          lineStyle: { color: '#409eff', width: 2.5, opacity: 1 },
         },
         force: {
           repulsion: Math.min(5000, 1000 + data.nodes.length * 100),
@@ -90,10 +93,7 @@ function buildOption(data: GraphData): GraphOption {
           name: node.title,
           symbolSize: Math.min(44, 18 + (degree.get(node.noteId) ?? 0) * 2.5),
         })),
-        links: data.edges.map((edge) => ({
-          source: edge.sourceNoteId,
-          target: edge.targetNoteId,
-        })),
+        links: buildGraphLinks(data.edges),
       },
     ],
   }
@@ -166,6 +166,16 @@ onBeforeUnmount(() => {
     </header>
 
     <main v-loading="loading" class="graph-body">
+      <div v-if="!loading && !loadError && nodeCount > 0" class="graph-legend">
+        <span class="legend-item">
+          <span class="legend-arrow">→</span>
+          箭头：引用者 → 被引用者
+        </span>
+        <span class="legend-item">
+          <span class="legend-curve">⇄</span>
+          双向引用以两条曲线区分
+        </span>
+      </div>
       <div
         v-show="!loading && !loadError && nodeCount > 0"
         ref="chartContainer"
@@ -219,6 +229,36 @@ onBeforeUnmount(() => {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.graph-legend {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  pointer-events: none;
+  background: color-mix(in srgb, var(--el-bg-color, #fff) 88%, transparent);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.legend-arrow,
+.legend-curve {
+  color: var(--el-color-primary);
+  font-weight: 600;
 }
 
 .graph-canvas {
