@@ -60,6 +60,11 @@ export function deleteFile(fileId: string): Promise<FileDeleteResponse> {
   return api.del<FileDeleteResponse>(`/files/${encodeURIComponent(fileId)}`)
 }
 
+/** Persist a new top-to-bottom order for all of the current user's files. */
+export function reorderFiles(fileIds: string[]): Promise<FileListResponse> {
+  return api.put<FileListResponse>('/files/order', { fileIds })
+}
+
 /**
  * Fetch the file through the authenticated download endpoint and save it with
  * the server-provided name (Content-Disposition), falling back to the list item.

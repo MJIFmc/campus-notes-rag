@@ -4,10 +4,13 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadRawFile, UploadRequestOptions } from 'element-plus'
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Delete,
   Document,
   Download,
+  Rank,
   Refresh,
   UploadFilled,
 } from '@element-plus/icons-vue'
@@ -21,6 +24,7 @@ import {
   fileExtension,
   isAllowedExtension,
   listFiles,
+  reorderFiles,
   uploadFile,
 } from '@/api/files'
 import type { FileAsset } from '@/api/files'
@@ -34,8 +38,19 @@ const uploading = ref(false)
 const uploadPercent = ref(0)
 const deletingId = ref<string | null>(null)
 const downloadingId = ref<string | null>(null)
+const reordering = ref(false)
+const draggingId = ref<string | null>(null)
+const dragOverId = ref<string | null>(null)
 
 const fileCountText = computed(() => `${files.value.length} 个文件`)
+const canReorder = computed(
+  () =>
+    !loading.value &&
+    !uploading.value &&
+    !reordering.value &&
+    !deletingId.value &&
+    files.value.length > 1,
+)
 const allowedTypesText = computed(() =>
   FILE_ALLOWED_EXTENSIONS.map((extension) => extension.toUpperCase()).join('、'),
 )
@@ -45,6 +60,7 @@ function toMessage(error: unknown): string {
 }
 
 async function loadFiles() {
+  if (reordering.value) return
   loading.value = true
   loadError.value = null
   try {
@@ -107,7 +123,7 @@ async function handleDownload(file: FileAsset) {
 }
 
 async function handleDelete(file: FileAsset) {
-  if (deletingId.value) return
+  if (deletingId.value || reordering.value) return
   try {
     await ElMessageBox.confirm(`确定删除资料「${file.name}」？删除后无法恢复。`, '删除资料', {
       confirmButtonText: '删除',
@@ -127,6 +143,96 @@ async function handleDelete(file: FileAsset) {
   } finally {
     deletingId.value = null
   }
+}
+
+function moveBefore(list: FileAsset[], draggedId: string, targetId: string): FileAsset[] | null {
+  const dragged = list.find((item) => item.fileId === draggedId)
+  if (!dragged || draggedId === targetId) return null
+  const withoutDragged = list.filter((item) => item.fileId !== draggedId)
+  const targetIndex = withoutDragged.findIndex((item) => item.fileId === targetId)
+  if (targetIndex < 0) return null
+  return [...withoutDragged.slice(0, targetIndex), dragged, ...withoutDragged.slice(targetIndex)]
+}
+
+function moveByOffset(list: FileAsset[], fileId: string, offset: number): FileAsset[] | null {
+  const index = list.findIndex((item) => item.fileId === fileId)
+  const targetIndex = index + offset
+  if (index < 0 || targetIndex < 0 || targetIndex >= list.length) return null
+  const next = [...list]
+  const [item] = next.splice(index, 1)
+  if (!item) return null
+  next.splice(targetIndex, 0, item)
+  return next
+}
+
+async function persistOrder(next: FileAsset[], previous: FileAsset[]) {
+  if (reordering.value) return
+  files.value = next
+  reordering.value = true
+  try {
+    const response = await reorderFiles(next.map((item) => item.fileId))
+    files.value = response.items
+    ElMessage.success('排序已保存')
+  } catch (error) {
+    files.value = previous
+    ElMessage.error(toMessage(error))
+  } finally {
+    reordering.value = false
+  }
+}
+
+function handleDragStart(event: DragEvent, file: FileAsset) {
+  if (!canReorder.value) {
+    event.preventDefault()
+    return
+  }
+  draggingId.value = file.fileId
+  dragOverId.value = null
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', file.fileId)
+  }
+}
+
+function handleDragOver(event: DragEvent, file: FileAsset) {
+  if (!draggingId.value && !reordering.value) return
+  if (draggingId.value === file.fileId) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dragOverId.value = file.fileId
+}
+
+function handleDragLeave(event: DragEvent, file: FileAsset) {
+  const current = event.currentTarget as HTMLElement | null
+  if (current && event.relatedTarget instanceof Node && current.contains(event.relatedTarget)) {
+    return
+  }
+  if (dragOverId.value === file.fileId) dragOverId.value = null
+}
+
+async function handleDrop(event: DragEvent, target: FileAsset) {
+  event.preventDefault()
+  const draggedId = draggingId.value ?? event.dataTransfer?.getData('text/plain') ?? null
+  draggingId.value = null
+  dragOverId.value = null
+  if (!draggedId || draggedId === target.fileId || !canReorder.value) return
+  const previous = files.value
+  const next = moveBefore(previous, draggedId, target.fileId)
+  if (!next) return
+  await persistOrder(next, previous)
+}
+
+function handleDragEnd() {
+  draggingId.value = null
+  dragOverId.value = null
+}
+
+async function handleMove(file: FileAsset, offset: number) {
+  if (!canReorder.value) return
+  const previous = files.value
+  const next = moveByOffset(previous, file.fileId, offset)
+  if (!next) return
+  await persistOrder(next, previous)
 }
 
 function typeLabel(file: FileAsset): string {
@@ -186,7 +292,7 @@ onMounted(loadFiles)
           drag
           :accept="FILE_ACCEPT"
           :show-file-list="false"
-          :disabled="uploading"
+          :disabled="uploading || reordering"
           :before-upload="beforeUpload"
           :http-request="handleUpload"
         >
@@ -216,6 +322,7 @@ onMounted(loadFiles)
                 type="primary"
                 :icon="Refresh"
                 :loading="loading"
+                :disabled="reordering"
                 @click="loadFiles"
               >
                 刷新
@@ -233,37 +340,97 @@ onMounted(loadFiles)
           :title="`资料加载失败：${loadError}`"
         />
 
-        <div v-loading="loading" class="table-wrap">
-          <el-table :data="files" class="file-table" row-key="fileId">
-            <el-table-column label="名称" min-width="200">
-              <template #default="{ row }">
-                <div class="file-name">
-                  <el-icon class="file-name-icon"><Document /></el-icon>
-                  <span class="file-name-text" :title="row.name">{{ row.name }}</span>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="类型" width="90">
-              <template #default="{ row }">
-                <el-tag size="small" type="info" disable-transitions>
-                  {{ typeLabel(row) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="大小" width="100">
-              <template #default="{ row }">{{ formatSize(row.size) }}</template>
-            </el-table-column>
-            <el-table-column label="创建时间" width="150">
-              <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
-            </el-table-column>
-            <el-table-column label="操作" width="150" fixed="right">
-              <template #default="{ row }">
+        <p v-if="!loading && !loadError && files.length > 1" class="sort-hint">
+          拖动左侧手柄或使用上下按钮调整顺序，排序结果会自动保存。
+        </p>
+
+        <div v-loading="loading || reordering" class="table-wrap">
+          <div v-if="!loading && !loadError && files.length === 0" class="table-empty">
+            <el-empty description="暂无资料，上传第一份课程资料吧" :image-size="80" />
+          </div>
+          <span v-else-if="!loading && loadError" class="table-empty-text">
+            资料加载失败，请点击“刷新”重试
+          </span>
+          <ul v-else-if="!loading" class="file-list" aria-label="资料列表">
+            <li class="file-row file-row-header" aria-hidden="true">
+              <span class="col-handle">排序</span>
+              <span class="col-name">名称</span>
+              <span class="col-meta">
+                <span class="col-type">类型</span>
+                <span class="col-size">大小</span>
+                <span class="col-time">创建时间</span>
+              </span>
+              <span class="col-actions">操作</span>
+            </li>
+            <li
+              v-for="(row, index) in files"
+              :key="row.fileId"
+              class="file-row"
+              :class="{
+                'is-dragging': draggingId === row.fileId,
+                'is-drag-over': dragOverId === row.fileId,
+                'is-reordering': reordering,
+              }"
+              @dragover="handleDragOver($event, row)"
+              @dragleave="handleDragLeave($event, row)"
+              @drop="handleDrop($event, row)"
+            >
+              <span class="col-handle">
+                <button
+                  type="button"
+                  class="drag-handle"
+                  :draggable="canReorder"
+                  :disabled="!canReorder"
+                  :aria-label="`拖动调整 ${row.name} 的顺序`"
+                  title="拖动排序"
+                  @dragstart="handleDragStart($event, row)"
+                  @dragend="handleDragEnd"
+                >
+                  <el-icon><Rank /></el-icon>
+                </button>
+                <span class="order-buttons">
+                  <button
+                    type="button"
+                    class="order-button"
+                    :disabled="!canReorder || index === 0"
+                    :aria-label="`上移 ${row.name}`"
+                    title="上移"
+                    @click="handleMove(row, -1)"
+                  >
+                    <el-icon><ArrowUp /></el-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="order-button"
+                    :disabled="!canReorder || index === files.length - 1"
+                    :aria-label="`下移 ${row.name}`"
+                    title="下移"
+                    @click="handleMove(row, 1)"
+                  >
+                    <el-icon><ArrowDown /></el-icon>
+                  </button>
+                </span>
+              </span>
+              <span class="col-name">
+                <el-icon class="file-name-icon"><Document /></el-icon>
+                <span class="file-name-text" :title="row.name">{{ row.name }}</span>
+              </span>
+              <span class="col-meta">
+                <span class="col-type">
+                  <el-tag size="small" type="info" disable-transitions>
+                    {{ typeLabel(row) }}
+                  </el-tag>
+                </span>
+                <span class="col-size">{{ formatSize(row.size) }}</span>
+                <span class="col-time">{{ formatDateTime(row.createdAt) }}</span>
+              </span>
+              <span class="col-actions">
                 <el-button
                   link
                   type="primary"
                   :icon="Download"
                   :loading="downloadingId === row.fileId"
-                  :disabled="deletingId === row.fileId"
+                  :disabled="deletingId === row.fileId || reordering"
                   @click="handleDownload(row)"
                 >
                   下载
@@ -273,25 +440,14 @@ onMounted(loadFiles)
                   type="danger"
                   :icon="Delete"
                   :loading="deletingId === row.fileId"
-                  :disabled="downloadingId === row.fileId"
+                  :disabled="downloadingId === row.fileId || reordering"
                   @click="handleDelete(row)"
                 >
                   删除
                 </el-button>
-              </template>
-            </el-table-column>
-            <template #empty>
-              <el-empty
-                v-if="!loading && !loadError"
-                class="table-empty"
-                description="暂无资料，上传第一份课程资料吧"
-                :image-size="80"
-              />
-              <span v-else-if="!loading" class="table-empty-text">
-                资料加载失败，请点击“刷新”重试
               </span>
-            </template>
-          </el-table>
+            </li>
+          </ul>
         </div>
       </el-card>
     </main>
@@ -423,11 +579,142 @@ onMounted(loadFiles)
   min-height: 120px;
 }
 
-.file-name {
+.sort-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.file-list {
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  list-style: none;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+
+.file-row {
+  display: grid;
+  grid-template-columns: 96px minmax(140px, 1fr) minmax(260px, 360px) 150px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--el-bg-color, #fff);
+  border-top: 1px solid var(--el-border-color-lighter);
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.file-row-header {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-light);
+  border-top: none;
+}
+
+.file-row.is-dragging {
+  opacity: 0.45;
+}
+
+.file-row.is-drag-over {
+  background: var(--el-color-primary-light-9);
+  box-shadow: inset 0 2px 0 var(--el-color-primary);
+}
+
+.file-row.is-reordering {
+  cursor: progress;
+}
+
+.col-handle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.drag-handle,
+.order-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  color: var(--el-text-color-secondary);
+  cursor: grab;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+
+.drag-handle:hover:not(:disabled),
+.order-button:hover:not(:disabled) {
+  color: var(--el-color-primary);
+  background: var(--el-fill-color-light);
+}
+
+.drag-handle:focus-visible,
+.order-button:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 1px;
+}
+
+.drag-handle:disabled,
+.order-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.order-buttons {
+  display: inline-flex;
+}
+
+.order-button {
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.col-name {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.col-meta {
+  display: grid;
+  grid-template-columns: 64px 80px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+
+.col-type {
+  min-width: 0;
+}
+
+.col-size {
+  font-variant-numeric: tabular-nums;
+}
+
+.col-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.col-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.col-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .file-name-icon {
@@ -448,6 +735,41 @@ onMounted(loadFiles)
 .table-empty-text {
   font-size: 13px;
   color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 860px) {
+  .file-row-header {
+    display: none;
+  }
+
+  .file-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'handle name actions'
+      'meta meta meta';
+    row-gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .col-handle {
+    grid-area: handle;
+  }
+
+  .col-name {
+    grid-area: name;
+  }
+
+  .col-meta {
+    grid-area: meta;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-left: 4px;
+  }
+
+  .col-actions {
+    grid-area: actions;
+  }
 }
 
 @media (max-width: 640px) {
