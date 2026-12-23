@@ -122,6 +122,11 @@ public class FileStorageService {
         return List.copyOf(ordered);
     }
 
+    /**
+     * 事务内先对配额查询加行锁（FOR UPDATE），使同一用户的并发上传在配额校验处串行化，
+     * 避免“先 SELECT 后 INSERT”窗口内并发请求全部通过校验、突破数量与总容量上限。
+     */
+    @Transactional
     public FileResponse upload(Long userId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "文件不能为空");
@@ -237,8 +242,12 @@ public class FileStorageService {
     }
 
     private List<FileAsset> enforceUserQuota(Long userId, long newSizeBytes) {
+        // FOR UPDATE 锁住该用户全部 file_asset 行，配合 upload 的事务把
+        // “检查配额 -> 落盘 -> 插入元数据”窗口串行化，防并发绕过配额
         List<FileAsset> assets = fileAssetMapper.selectList(
-                Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, userId));
+                Wrappers.<FileAsset>lambdaQuery()
+                        .eq(FileAsset::getUserId, userId)
+                        .last("FOR UPDATE"));
         if (assets == null) {
             return List.of();
         }
