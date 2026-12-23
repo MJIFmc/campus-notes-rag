@@ -40,7 +40,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
@@ -351,6 +354,43 @@ class FileStorageServiceTest {
         assertThat(response.deleted()).isTrue();
         assertThat(stored).doesNotExist();
         verify(fileAssetMapper).delete(any());
+    }
+
+    @Test
+    void deleteKeepsPhysicalFileWhenMetadataDeleteFails() throws Exception {
+        Path userDirectory = Files.createDirectories(tempDir.resolve("9"));
+        Path stored = Files.writeString(userDirectory.resolve("stored.txt"), "content");
+        when(fileAssetMapper.selectOne(any())).thenReturn(asset("stored.txt"));
+        when(fileAssetMapper.delete(any()))
+                .thenThrow(new DataAccessResourceFailureException("database unavailable"));
+
+        assertThatThrownBy(() -> fileStorageService.delete(9L, 12L))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        assertThat(stored).exists();
+        verify(fileAssetMapper).delete(any());
+    }
+
+    @Test
+    void deleteDefersPhysicalRemovalUntilTransactionCommit() throws Exception {
+        Path userDirectory = Files.createDirectories(tempDir.resolve("9"));
+        Path stored = Files.writeString(userDirectory.resolve("stored.txt"), "content");
+        when(fileAssetMapper.selectOne(any())).thenReturn(asset("stored.txt"));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            FileDeleteResponse response = fileStorageService.delete(9L, 12L);
+
+            assertThat(response.deleted()).isTrue();
+            assertThat(stored).exists();
+            for (TransactionSynchronization synchronization
+                    : TransactionSynchronizationManager.getSynchronizations()) {
+                synchronization.afterCommit();
+            }
+            assertThat(stored).doesNotExist();
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
