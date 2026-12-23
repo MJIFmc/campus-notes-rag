@@ -57,6 +57,8 @@ ai:
   glm-api-key: ${GLM_API_KEY:}
   timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
   max-tokens: ${AI_MAX_TOKENS:1024}
+  # 在线保存的 AI Key 使用 AES-256-GCM 加密后入库；留空时回退 jwt.secret。
+  settings-encryption-key: ${AI_SETTINGS_ENCRYPTION_KEY:}
 
 jwt:
   secret: ${JWT_SECRET:}

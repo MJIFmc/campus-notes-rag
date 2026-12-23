@@ -5,10 +5,9 @@ import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import AppLayout from '@/components/AppLayout.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { getAiSettings } from '@/api/ai'
-import type { AiSettings } from '@/api/ai'
 import { getRagSettings, reindexNotes } from '@/api/rag'
 import type { RagSettings } from '@/api/rag'
+import AiConfigCard from '@/components/AiConfigCard.vue'
 
 type StatTone = 'default' | 'success' | 'warning' | 'primary' | 'danger'
 
@@ -29,9 +28,6 @@ const reindexing = ref(false)
 const loadError = ref<string | null>(null)
 const settings = ref<RagSettings | null>(null)
 const queuedCount = ref<number | null>(null)
-const aiSettings = ref<AiSettings | null>(null)
-const aiLoading = ref(true)
-const aiError = ref<string | null>(null)
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -92,18 +88,6 @@ function scheduleRefresh() {
   }, REINDEX_REFRESH_DELAY)
 }
 
-async function loadAiSettings() {
-  aiLoading.value = true
-  aiError.value = null
-  try {
-    aiSettings.value = await getAiSettings()
-  } catch (error) {
-    aiError.value = toMessage(error)
-  } finally {
-    aiLoading.value = false
-  }
-}
-
 async function handleReindex() {
   reindexing.value = true
   try {
@@ -124,7 +108,6 @@ function handleOpenSearch() {
 
 onMounted(() => {
   void loadSettings()
-  void loadAiSettings()
 })
 
 onBeforeUnmount(() => {
@@ -152,14 +135,14 @@ onBeforeUnmount(() => {
           type="info"
           :closable="false"
           show-icon
-          title="RAG 配置由后端统一管理"
-          description="本页仅展示当前生效的配置；配置修改由后端统一管理，后续版本将提供在线编辑（预留 PATCH）。"
+          title="配置分为在线可编辑（AI）与只读（RAG / 索引）两部分"
+          description="AI 配置保存后立即生效，无需重启；RAG 与索引配置由后端环境变量统一管理，本页只读展示。"
         />
 
         <el-card class="settings-card">
           <template #header>
             <div class="card-header">
-              <h2 class="card-title">RAG 配置</h2>
+              <h2 class="card-title">RAG / 索引配置</h2>
               <el-tag size="small" type="info" effect="plain">只读</el-tag>
             </div>
           </template>
@@ -179,60 +162,7 @@ onBeforeUnmount(() => {
           </el-descriptions>
         </el-card>
 
-        <el-card class="settings-card">
-          <template #header>
-            <div class="card-header">
-              <h2 class="card-title">AI 配置</h2>
-              <el-tag size="small" type="info" effect="plain">只读</el-tag>
-            </div>
-          </template>
-
-          <div v-if="aiError && !aiSettings" class="settings-state">
-            <el-empty :description="`AI 配置加载失败：${aiError}`">
-              <el-button type="primary" @click="loadAiSettings">重试</el-button>
-            </el-empty>
-          </div>
-          <div v-else v-loading="aiLoading" class="ai-config-body">
-            <el-descriptions :column="2" border>
-              <el-descriptions-item label="提供方">
-                {{ aiSettings?.provider ?? '—' }}
-              </el-descriptions-item>
-              <el-descriptions-item label="服务地址">
-                {{ aiSettings?.baseUrl ?? '—' }}
-              </el-descriptions-item>
-              <el-descriptions-item label="模型">
-                {{ aiSettings?.model ?? '—' }}
-              </el-descriptions-item>
-              <el-descriptions-item label="配置状态">
-                <el-tag
-                  v-if="aiSettings"
-                  size="small"
-                  :type="aiSettings.configured ? 'success' : 'warning'"
-                  effect="plain"
-                >
-                  {{ aiSettings.configured ? '已配置' : '未配置' }}
-                </el-tag>
-                <span v-else>—</span>
-              </el-descriptions-item>
-            </el-descriptions>
-
-            <el-alert
-              v-if="aiSettings && !aiSettings.configured"
-              class="ai-config-warning"
-              type="warning"
-              :closable="false"
-              show-icon
-              title="AI 服务尚未配置"
-              description="请在本地 .env 或后端环境变量中设置 API Key 后重启后端，AI 问答即可使用。"
-            />
-
-            <p class="ai-config-hint">
-              AI 问答使用后端配置的 OpenAI 兼容接口，可配置
-              AI_PROVIDER、AI_BASE_URL、AI_MODEL、AI_API_KEY
-              等环境变量。本页只读展示，不显示密钥；在线修改（PATCH）为后续版本预留。
-            </p>
-          </div>
-        </el-card>
+        <AiConfigCard />
 
         <el-card class="settings-card">
           <template #header>
@@ -365,21 +295,6 @@ onBeforeUnmount(() => {
   color: var(--el-color-danger);
 }
 
-.ai-config-body {
-  min-height: 80px;
-}
-
-.ai-config-warning {
-  margin-top: 12px;
-}
-
-.ai-config-hint {
-  margin: 12px 0 0;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--el-text-color-secondary);
-}
-
 .maintenance-text {
   margin: 0 0 16px;
   font-size: 13px;
@@ -397,8 +312,5 @@ onBeforeUnmount(() => {
 .queued-note {
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-@media (max-width: 640px) {
 }
 </style>

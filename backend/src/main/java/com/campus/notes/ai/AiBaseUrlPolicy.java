@@ -1,0 +1,238 @@
+/**
+ * 文件作用：校验在线配置可用的 AI 服务地址，阻止把已保存的 API Key 发往非预期主机，并降低 SSRF 风险。
+ * 所属层次：业务层（安全策略）
+ * 代码逻辑：
+ * 1. 在线保存/连接测试只接受 https 绝对地址：不能带 userinfo、查询参数、片段，长度 1–500，去掉末尾斜杠。
+ * 2. 拒绝 localhost/*.localhost/*.local/*.internal/*.home.arpa 等主机名。
+ * 3. 通过可注入的 HostResolver 解析主机，任一解析结果落在回环、私网、链路本地、CGNAT、组播、保留或 IPv6 ULA 等非公网地址就拒绝。
+ * 4. sameOrigin() 以 scheme + host + 生效端口比较来源，用于判断修改 baseUrl 时是否必须重新提供 API Key。
+ * 5. 解析主机名的 DNS 查询可能带来失败（不可解析时直接拒绝）；环境变量配置不走此策略，仍可指向本机服务。
+ */
+package com.campus.notes.ai;
+
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.UnknownHostException;
+import java.util.Locale;
+
+import org.springframework.stereotype.Component;
+
+import com.campus.notes.common.BusinessException;
+import com.campus.notes.common.ErrorCode;
+
+@Component
+public class AiBaseUrlPolicy {
+
+    @FunctionalInterface
+    interface HostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
+    }
+
+    private final HostResolver resolver;
+
+    public AiBaseUrlPolicy() {
+        this(InetAddress::getAllByName);
+    }
+
+    AiBaseUrlPolicy(HostResolver resolver) {
+        this.resolver = resolver;
+    }
+
+    /**
+     * 校验在线配置/连接测试草稿的 baseUrl：只允许公网 HTTPS 地址，返回规范化后的值。
+     */
+    public String validateHttpsPublicUrl(String value) {
+        String normalized = clean(value);
+        if (normalized.isEmpty() || normalized.length() > 500) {
+            throw invalid("AI 服务地址长度需为 1–500 个字符");
+        }
+        URI uri = parse(normalized);
+        if (uri == null) {
+            throw invalid("AI 服务地址格式不合法");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            throw invalid("AI 服务地址仅支持 https");
+        }
+        if (uri.getHost() == null || uri.getHost().isBlank()) {
+            throw invalid("AI 服务地址缺少主机名");
+        }
+        if (uri.getUserInfo() != null) {
+            throw invalid("AI 服务地址不能包含用户名或密码");
+        }
+        if (uri.getQuery() != null || uri.getFragment() != null) {
+            throw invalid("AI 服务地址不能包含查询参数或片段");
+        }
+        int port = uri.getPort();
+        if (port != -1 && (port < 1 || port > 65535)) {
+            throw invalid("AI 服务地址端口不合法");
+        }
+
+        String host = stripBrackets(uri.getHost()).toLowerCase(Locale.ROOT);
+        if (host.equals("localhost")
+                || host.endsWith(".localhost")
+                || host.endsWith(".local")
+                || host.endsWith(".internal")
+                || host.endsWith(".home.arpa")) {
+            throw invalid("AI 服务地址不允许指向本机或内网");
+        }
+
+        InetAddress[] addresses;
+        try {
+            addresses = resolver.resolve(host);
+        } catch (UnknownHostException | SecurityException ex) {
+            addresses = null;
+        }
+        if (addresses == null || addresses.length == 0) {
+            throw invalid("AI 服务地址无法解析");
+        }
+        for (InetAddress address : addresses) {
+            if (!isPublicAddress(address)) {
+                throw invalid("AI 服务地址不允许指向本机、内网或元数据地址");
+            }
+        }
+        return normalized;
+    }
+
+    /** 比较两个 baseUrl 的 scheme、host 与生效端口是否一致；任一方无法解析时返回 false。 */
+    public static boolean sameOrigin(String left, String right) {
+        String leftOrigin = originOf(left);
+        String rightOrigin = originOf(right);
+        return leftOrigin != null && leftOrigin.equals(rightOrigin);
+    }
+
+    static String originOf(String baseUrl) {
+        String value = clean(baseUrl);
+        if (value.isEmpty()) {
+            return null;
+        }
+        URI uri = parse(value);
+        if (uri == null || uri.getScheme() == null || uri.getHost() == null || uri.getHost().isBlank()) {
+            return null;
+        }
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        int port = uri.getPort();
+        if (port == -1) {
+            port = scheme.equals("https") ? 443 : scheme.equals("http") ? 80 : -1;
+        }
+        if (port == -1) {
+            return null;
+        }
+        return scheme + "://" + stripBrackets(uri.getHost()).toLowerCase(Locale.ROOT) + ":" + port;
+    }
+
+    static boolean isPublicAddress(InetAddress address) {
+        if (address == null) {
+            return false;
+        }
+        if (address.isAnyLocalAddress()
+                || address.isLoopbackAddress()
+                || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress()
+                || address.isMulticastAddress()) {
+            return false;
+        }
+        byte[] bytes = address.getAddress();
+        if (bytes.length == 4) {
+            return isPublicIpv4(bytes, 0);
+        }
+        if (bytes.length != 16) {
+            return false;
+        }
+        boolean ipv4Mapped = true;
+        for (int i = 0; i < 10; i++) {
+            if (bytes[i] != 0) {
+                ipv4Mapped = false;
+                break;
+            }
+        }
+        if (ipv4Mapped && (bytes[10] & 0xff) == 0xff && (bytes[11] & 0xff) == 0xff) {
+            return isPublicIpv4(bytes, 12);
+        }
+        // 已废弃的 IPv4-compatible IPv6（::a.b.c.d）也按 IPv4 规则检查。
+        boolean ipv4Compatible = true;
+        for (int i = 0; i < 12; i++) {
+            if (bytes[i] != 0) {
+                ipv4Compatible = false;
+                break;
+            }
+        }
+        if (ipv4Compatible) {
+            return isPublicIpv4(bytes, 12);
+        }
+        int first = bytes[0] & 0xff;
+        if ((first & 0xfe) == 0xfc) {
+            return false;
+        }
+        if (first == 0xfe && (bytes[1] & 0xc0) == 0x80) {
+            return false;
+        }
+        return first != 0xff;
+    }
+
+    private static boolean isPublicIpv4(byte[] bytes, int offset) {
+        int a = bytes[offset] & 0xff;
+        int b = bytes[offset + 1] & 0xff;
+        int c = bytes[offset + 2] & 0xff;
+        if (a == 0 || a == 10 || a == 127) {
+            return false;
+        }
+        if (a == 100 && b >= 64 && b <= 127) {
+            return false;
+        }
+        if (a == 169 && b == 254) {
+            return false;
+        }
+        if (a == 172 && b >= 16 && b <= 31) {
+            return false;
+        }
+        if (a == 192 && b == 168) {
+            return false;
+        }
+        if (a == 192 && b == 0 && (c == 0 || c == 2)) {
+            return false;
+        }
+        if (a == 198 && (b == 18 || b == 19)) {
+            return false;
+        }
+        if (a == 198 && b == 51 && c == 100) {
+            return false;
+        }
+        if (a == 203 && b == 0 && c == 113) {
+            return false;
+        }
+        return a < 224;
+    }
+
+    private static String clean(String value) {
+        String normalized = value == null ? "" : value.trim();
+        while (normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
+    }
+
+    private static URI parse(String value) {
+        try {
+            URI uri = new URI(value);
+            // 拒绝 "https://host/../.." 之类的路径穿越式拼接歧义。
+            if (uri.getRawPath() != null && uri.getRawPath().contains("..")) {
+                return null;
+            }
+            return uri;
+        } catch (URISyntaxException e) {
+            return null;
+        }
+    }
+
+    private static String stripBrackets(String host) {
+        if (host.startsWith("[") && host.endsWith("]")) {
+            return host.substring(1, host.length() - 1);
+        }
+        return host;
+    }
+
+    private static BusinessException invalid(String message) {
+        return new BusinessException(ErrorCode.PARAM_INVALID, message);
+    }
+}

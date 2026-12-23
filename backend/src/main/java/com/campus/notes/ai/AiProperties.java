@@ -20,6 +20,8 @@ public class AiProperties {
     private String glmApiKey = "";
     private int timeoutSeconds = 120;
     private int maxTokens = 1024;
+    /** AES-GCM 加密在线保存的 AI Key；留空时回退 jwt.secret。 */
+    private String settingsEncryptionKey = "";
 
     public String getProvider() {
         return provider;
@@ -114,5 +116,13 @@ public class AiProperties {
 
     public void setMaxTokens(int maxTokens) {
         this.maxTokens = maxTokens;
+    }
+
+    public String getSettingsEncryptionKey() {
+        return settingsEncryptionKey;
+    }
+
+    public void setSettingsEncryptionKey(String settingsEncryptionKey) {
+        this.settingsEncryptionKey = settingsEncryptionKey;
     }
 }
