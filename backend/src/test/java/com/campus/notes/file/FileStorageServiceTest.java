@@ -123,6 +123,63 @@ class FileStorageServiceTest {
     }
 
     @Test
+    void uploadRejectsForgedPdfContent() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "fake.pdf", "application/pdf", "hello".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID);
+                    assertThat(e.getMessage()).contains("不匹配");
+                });
+
+        verify(fileAssetMapper, never()).insert(any(FileAsset.class));
+    }
+
+    @Test
+    void uploadRejectsBinaryContentDisguisedAsText() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "fake.md", "text/markdown", new byte[] {'a', 0, 'b'});
+
+        assertThatThrownBy(() -> fileStorageService.upload(9L, file))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        verify(fileAssetMapper, never()).insert(any(FileAsset.class));
+    }
+
+    @Test
+    void uploadStoresServerFixedContentTypeIgnoringClientValue() {
+        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3};
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "pic.png", "text/html", png);
+
+        FileResponse response = fileStorageService.upload(9L, file);
+
+        ArgumentCaptor<FileAsset> captor = ArgumentCaptor.forClass(FileAsset.class);
+        verify(fileAssetMapper).insert(captor.capture());
+        assertThat(captor.getValue().getContentType()).isEqualTo("image/png");
+        assertThat(response.contentType()).isEqualTo("image/png");
+    }
+
+    @Test
+    void uploadAcceptsValidMagicForPdfAndDocx() {
+        MockMultipartFile pdf = new MockMultipartFile(
+                "file", "notes.pdf", "application/octet-stream",
+                "%PDF-1.7\nbody".getBytes(StandardCharsets.US_ASCII));
+        MockMultipartFile docx = new MockMultipartFile(
+                "file", "notes.docx", "application/octet-stream",
+                new byte[] {0x50, 0x4b, 0x03, 0x04, 1, 2});
+
+        FileResponse pdfResponse = fileStorageService.upload(9L, pdf);
+        FileResponse docxResponse = fileStorageService.upload(9L, docx);
+
+        assertThat(pdfResponse.contentType()).isEqualTo("application/pdf");
+        assertThat(docxResponse.contentType())
+                .isEqualTo("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    }
+
+    @Test
     void uploadRejectsOversizedFile() {
         properties.setMaxSizeBytes(4);
         MockMultipartFile file = new MockMultipartFile(
@@ -318,6 +375,19 @@ class FileStorageServiceTest {
         assertThat(download.contentLength()).isEqualTo(7L);
         assertThat(download.resource().getInputStream().readAllBytes())
                 .isEqualTo("content".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void downloadUsesFixedContentTypeForLegacySpoofedMetadata() throws Exception {
+        Path userDirectory = Files.createDirectories(tempDir.resolve("9"));
+        Files.writeString(userDirectory.resolve("stored.txt"), "content");
+        FileAsset spoofed = asset("stored.txt");
+        spoofed.setContentType("text/html");
+        when(fileAssetMapper.selectOne(any())).thenReturn(spoofed);
+
+        FileDownload download = fileStorageService.download(9L, 12L);
+
+        assertThat(download.contentType()).isEqualTo("text/plain");
     }
 
     @Test

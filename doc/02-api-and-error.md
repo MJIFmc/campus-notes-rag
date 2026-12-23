@@ -754,13 +754,13 @@ curl -s -X POST http://localhost:8080/api/files \
 
 失败分三种情况：
 
-- **文件为空、扩展名不在白名单、用户配额满**：400 `PARAM_INVALID`，`message` 写明原因（如“不支持的文件类型”“存储空间已达上限（最多 524288000 字节）”）。
+- **文件为空、扩展名不在白名单、用户配额满、文件内容与扩展名不匹配**：400 `PARAM_INVALID`，`message` 写明原因（如“不支持的文件类型”“文件内容与扩展名不匹配”“存储空间已达上限（最多 524288000 字节）”）。上传会按扩展名校验文件头魔数/结构（pdf/docx/png/jpg/jpeg/webp）或要求文本类（txt/md）不含 NUL；服务端按扩展名固定保存并返回 `Content-Type`，不采用客户端声明的值。
 - **文件超过 20MB**：在进入 Controller 之前就被 Spring multipart 上限拒绝，`GlobalExceptionHandler` 将其映射为 413 `PAYLOAD_TOO_LARGE`，统一 JSON 的 `message` 为“上传内容超过大小限制”。前端上传前已先做 20MB 校验，正常页面操作不会走到这里。
 - **文件超过 25MB**：被 Nginx 的 `client_max_body_size 25m` 直接拒绝，返回 Nginx 的 413，不是统一 JSON。
 
 ### 10.3 下载
 
-`GET /api/files/{fileId}/download`，返回二进制流，响应头带 `Content-Type`、`Content-Length`、`Content-Disposition`。
+`GET /api/files/{fileId}/download`，返回二进制流，响应头带 `Content-Type`（按扩展名固定）、`Content-Length`、`Content-Disposition`、`X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: default-src 'none'; sandbox`。
 
 - 需要 Bearer token，所以不能把下载地址直接贴到 `<a href>` 里；前端用 axios 带 token 取 blob 再触发浏览器下载。
 - 文件不存在、不属于当前用户、磁盘文件丢失都返回 404 `RESOURCE_NOT_FOUND`。
