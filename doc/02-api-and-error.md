@@ -716,7 +716,7 @@ curl -s -X POST http://localhost:8080/api/files \
 
 ### 10.4 删除
 
-`DELETE /api/files/{fileId}` → `data: {"deleted": true}`，同时删磁盘文件和元数据。
+`DELETE /api/files/{fileId}` → `data: {"deleted": true}`，先删除元数据（事务），提交成功后再删除磁盘文件；物理删除失败只记录告警日志，不影响已提交的元数据删除。
 
 ### 10.5 重排
 
