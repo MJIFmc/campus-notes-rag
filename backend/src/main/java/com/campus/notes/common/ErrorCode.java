@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 
 public enum ErrorCode {
     PARAM_INVALID(HttpStatus.BAD_REQUEST, "参数不合法"),
+    PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "请求体过大"),
     AUTH_FAILED(HttpStatus.UNAUTHORIZED, "账号或密码错误"),
     CAPTCHA_INVALID(HttpStatus.BAD_REQUEST, "验证码错误或已过期"),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "未登录或登录已过期"),
@@ -50,6 +51,7 @@ public enum ErrorCode {
             case 404 -> RESOURCE_NOT_FOUND;
             case 405 -> METHOD_NOT_ALLOWED;
             case 409 -> CONFLICT;
+            case 413 -> PAYLOAD_TOO_LARGE;
             case 429 -> TOO_MANY_REQUESTS;
             default -> status >= 400 && status < 500 ? PARAM_INVALID : INTERNAL_ERROR;
         };

@@ -87,6 +87,7 @@
 | 404 | 资源不存在，或不属于当前用户 | `RESOURCE_NOT_FOUND` |
 | 405 | 请求方法不支持 | `METHOD_NOT_ALLOWED` |
 | 409 | 唯一性/版本冲突 | `USERNAME_EXISTS`、`NAME_CONFLICT`、`VERSION_CONFLICT`、`CONFLICT` |
+| 413 | 上传内容超过大小限制 | `PAYLOAD_TOO_LARGE` |
 | 429 | 触发限流或服务繁忙 | `TOO_MANY_REQUESTS` |
 | 500 | 服务内部错误 | `INTERNAL_ERROR` |
 
@@ -704,7 +705,7 @@ curl -s -X POST http://localhost:8080/api/files \
 失败分三种情况：
 
 - **文件为空、扩展名不在白名单、用户配额满**：400 `PARAM_INVALID`，`message` 写明原因（如“不支持的文件类型”“存储空间已达上限（最多 524288000 字节）”）。
-- **文件超过 20MB**：在进入 Controller 之前就被 Spring multipart 上限拒绝。当前全局异常处理没有专门映射这个异常，会走未预期异常分支返回 500 `INTERNAL_ERROR`，`message` 是“服务器内部错误”。前端上传前已先做 20MB 校验，正常页面操作不会走到这里；如果要让 API 调用方拿到明确的 400/413，需要在 `GlobalExceptionHandler` 补 `MaxUploadSizeExceededException` 映射。
+- **文件超过 20MB**：在进入 Controller 之前就被 Spring multipart 上限拒绝，`GlobalExceptionHandler` 将其映射为 413 `PAYLOAD_TOO_LARGE`，统一 JSON 的 `message` 为“上传内容超过大小限制”。前端上传前已先做 20MB 校验，正常页面操作不会走到这里。
 - **文件超过 25MB**：被 Nginx 的 `client_max_body_size 25m` 直接拒绝，返回 Nginx 的 413，不是统一 JSON。
 
 ### 10.3 下载
@@ -748,6 +749,7 @@ curl -s -X POST http://localhost:8080/api/files \
 | `NAME_CONFLICT` | 409 | 名称已存在 | 同一父目录下文件夹重名、标签重名 | 换名称 |
 | `VERSION_CONFLICT` | 409 | 版本冲突 | 更新/删除笔记时版本号不是最新 | 重新拉详情取最新 `version` 再提交 |
 | `CONFLICT` | 409 | 冲突 | 409 状态的通用兜底（`/error` 或 `ResponseStatusException` 映射） | 看日志 |
+| `PAYLOAD_TOO_LARGE` | 413 | 请求体过大 | 上传文件超过 Spring multipart 上限 | 减小文件到 20MB 以内；前端已提前校验 |
 | `TOO_MANY_REQUESTS` | 429 | 请求过于频繁，请稍后重试 | 登录失败凭据超限、注册超限、验证码获取超限、AI 问答 >10 次/分、检索 >30 次/分、重建索引 5 分钟内重复、AI 并发占满 | 等窗口过去；检查是否前端循环调用 |
 | `INTERNAL_ERROR` | 500 | 服务器内部错误 | 未预期异常、Ollama 不可用、AI 服务失败/未配 Key、文件磁盘错误 | 拿 `X-Request-Id` 查服务端日志 |
 
