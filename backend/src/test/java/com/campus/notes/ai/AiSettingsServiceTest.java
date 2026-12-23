@@ -292,6 +292,24 @@ class AiSettingsServiceTest {
     }
 
     @Test
+    void testConnectionAllowsTestingCurrentHttpLocalConfigWithSavedKey() {
+        AiRuntimeConfig local = new AiRuntimeConfig(
+                "deepseek", "http://127.0.0.1:11434", "local-model", "saved-secret",
+                AiRuntimeConfig.ApiKeySource.ENVIRONMENT, false, null);
+        when(configProvider.current()).thenReturn(local);
+        when(chatClient.chat(any(AiRuntimeConfig.class), anyString(), anyString(), anyInt(), anyInt()))
+                .thenReturn("OK");
+
+        service.testConnection(ADMIN, new AiSettingsTestRequest(
+                null, "http://127.0.0.1:11434/", null, null));
+
+        ArgumentCaptor<AiRuntimeConfig> captor = ArgumentCaptor.forClass(AiRuntimeConfig.class);
+        verify(chatClient).chat(captor.capture(), anyString(), anyString(), eq(8), eq(15));
+        assertThat(captor.getValue().baseUrl()).isEqualTo("http://127.0.0.1:11434");
+        assertThat(captor.getValue().apiKey()).isEqualTo("saved-secret");
+    }
+
+    @Test
     void testConnectionRejectsPrivateBaseUrlEvenWithExplicitKey() {
         when(configProvider.current()).thenReturn(runtimeConfig("saved-secret", false));
 
