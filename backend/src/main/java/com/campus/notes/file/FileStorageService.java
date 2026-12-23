@@ -4,7 +4,7 @@
  * 代码逻辑：
  * 1. list 按 userId 过滤并按 sortOrder 升序（同值按 fileId 倒序）查询，转成 FileResponse 列表返回，保证用户只能看到自己的文件；reorder 校验 ID 集合完整且都属于当前用户后持久化新顺序。
  * 2. upload 依次校验空文件、单文件大小、扩展名白名单（大小写归一），再用 UUID 生成 storedName；随后 enforceUserQuota 校验文件数与总容量，Files.copy 不带 REPLACE_EXISTING 以“仅新建”方式落盘防止跟随符号链接，落盘或 insert 失败时 cleanupFailedUpload 清理残留文件。
- * 3. download/delete 均先经 requireOwnedFile 以 fileId+userId 双条件查询，不存在即抛 RESOURCE_NOT_FOUND，实现越权访问与用户隔离；删除时先删磁盘文件再按双条件删记录，文件缺失时仍继续清理元数据。
+ * 3. download/delete 均先经 requireOwnedFile 以 fileId+userId 双条件查询，不存在即抛 RESOURCE_NOT_FOUND，实现越权访问与用户隔离；删除时在事务内先删元数据，提交成功后再物理删除磁盘文件，物理删除失败只记录告警（重试幂等），避免数据库失败导致文件已丢失。
  * 4. 所有路径都经 storageRoot/userDirectory/storedPath/realTarget 做 toAbsolutePath+normalize+startsWith 校验并拒绝符号链接，防止目录穿越逃逸上传根目录。
  * 5. 磁盘 IOException 统一包装为 BusinessException(INTERNAL_ERROR) 抛出，并在清理失败时用 addSuppressed 保留原始异常链，避免静默降级。
  */
@@ -28,9 +28,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -43,6 +47,7 @@ import com.campus.notes.file.dto.FileResponse;
 @Service
 public class FileStorageService {
 
+    private static final Logger log = LoggerFactory.getLogger(FileStorageService.class);
     private static final String DEFAULT_CONTENT_TYPE = "application/octet-stream";
 
     private final FileAssetMapper fileAssetMapper;
@@ -177,26 +182,46 @@ public class FileStorageService {
         }
     }
 
+    @Transactional
     public FileDeleteResponse delete(Long userId, Long fileId) {
         FileAsset asset = requireOwnedFile(userId, fileId);
         Path uploadRoot = storageRoot();
         Path userDirectory = userDirectory(uploadRoot, userId);
         Path target = storedPath(userDirectory, asset.getStoredName());
+        Path fileToDelete = null;
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             Path realTarget = realTarget(uploadRoot, userDirectory, target);
             if (!Files.isRegularFile(realTarget, LinkOption.NOFOLLOW_LINKS)) {
                 throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
             }
-            try {
-                Files.delete(realTarget);
-            } catch (IOException e) {
-                throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件删除失败");
-            }
+            fileToDelete = realTarget;
         }
         fileAssetMapper.delete(Wrappers.<FileAsset>lambdaQuery()
                 .eq(FileAsset::getFileId, fileId)
                 .eq(FileAsset::getUserId, userId));
+        if (fileToDelete != null) {
+            Path physicalFile = fileToDelete;
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        deletePhysicalFile(physicalFile);
+                    }
+                });
+            } else {
+                deletePhysicalFile(physicalFile);
+            }
+        }
         return new FileDeleteResponse(true);
+    }
+
+    private void deletePhysicalFile(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException e) {
+            // 元数据已在事务中删除；文件留着最多成为孤儿文件，后续可通过日志重试清理，不能回滚已提交的删除。
+            log.warn("Failed to delete physical file after metadata deletion, path={}", path, e);
+        }
     }
 
     private List<FileAsset> enforceUserQuota(Long userId, long newSizeBytes) {

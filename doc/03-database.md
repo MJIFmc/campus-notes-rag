@@ -220,7 +220,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 - `idx_file_asset_user_sort(user_id, sort_order, file_id)`：列表按用户自定义顺序读取（V6）。
 - 外键指向 `user`。
 
-文件本体在磁盘 `uploads/<userId>/<stored_name>`，表里只有元数据；删除时先删文件再删记录。
+文件本体在磁盘 `uploads/<userId>/<stored_name>`，表里只有元数据；删除时先在事务内删记录，提交后再物理删除文件（失败只告警、重试幂等）。
 
 排序约定：列表按 `sort_order ASC, file_id DESC`。V6 回填按 `created_at DESC, file_id DESC` 生成 0 起始序号，升级前后顺序不变；新上传取当前最小值减一，显示在最前面；重排把提交顺序写成 0..n-1；删除不重排、允许空洞。
 
