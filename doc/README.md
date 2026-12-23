@@ -73,7 +73,7 @@ campus-notes-rag/
 │       │   └── CampusNotesApplication.java
 │       ├── main/resources/
 │       │   ├── application.yml
-│       │   └── db/migration/     # Flyway V1 起（版本化迁移）
+│       │   └── db/migration/     # Flyway V1–V7
 │       └── test/                 # 31 个测试类，含 3 个 @SpringBootTest 集成测试
 ├── frontend/                     # Vue 3 + Vite
 │   ├── src/api/                  # 与后端一一对应的请求封装
@@ -129,7 +129,7 @@ FLUSH PRIVILEGES;
 docker compose up -d          # 在仓库根目录执行
 ```
 
-它会把 3306 映射到宿主机，库名、账号、密码和 `application.yml` 的默认值一致。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V5`。
+它会把 3306 映射到宿主机，库名、账号、密码和 `application.yml` 的默认值一致。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V6`。
 
 ### 2. 准备 .env
 

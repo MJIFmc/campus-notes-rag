@@ -26,5 +26,7 @@ public class FileAsset {
     private String storedName;
     private String contentType;
     private Long sizeBytes;
+    /** 升序展示，值越小越靠前；新上传资料排在当前列表最前面。 */
+    private Integer sortOrder;
     private LocalDateTime createdAt;
 }

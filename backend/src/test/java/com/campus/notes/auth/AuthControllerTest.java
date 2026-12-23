@@ -6,7 +6,7 @@
  * 2. @AutoConfigureMockMvc(addFilters = false) 关闭安全过滤器链，认证信息改由 authentication() 请求后处理器与 TestSecurityContextHolder 直接注入。
  * 3. 覆盖正常路径：注册返回 201 且 userId 序列化为字符串，登录返回 accessToken 且用户信息不含 username。
  * 4. 覆盖验证码端点（200 + no-store + 契约字段）、登录/注册缺验证码字段 400 与 CAPTCHA_INVALID 映射。
- * 5. 覆盖认证限流：登录/注册/验证码超限返回 429 TOO_MANY_REQUESTS 且不再进入业务层；验证码限流键带来源 IP。
+ * 5. 覆盖认证限流：注册/验证码超限返回 429 TOO_MANY_REQUESTS 且不再进入业务层；登录限流由服务层判定并传下来源 IP；验证码限流键带来源 IP。
  * 6. me 接口用例手工向 TestSecurityContextHolder 写入认证，使 @AuthenticationPrincipal 能解析出当前用户。
  * 7. 每个用例后清空 TestSecurityContextHolder，防止安全上下文在测试间泄漏。
  */
@@ -119,7 +119,7 @@ class AuthControllerTest {
 
     @Test
     void loginReturnsUserWithoutUsername() throws Exception {
-        when(authService.login(any()))
+        when(authService.login(any(), anyString()))
                 .thenReturn(new AuthResponse("token", 86400, new LoginUserResponse(9L, "STUDENT")));
 
         mockMvc.perform(post("/api/auth/login")
@@ -130,6 +130,8 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.accessToken").value("token"))
                 .andExpect(jsonPath("$.data.user.userId").value("9"))
                 .andExpect(jsonPath("$.data.user.username").doesNotExist());
+
+        verify(authService).login(any(), eq("127.0.0.1"));
     }
 
     @Test
@@ -144,7 +146,7 @@ class AuthControllerTest {
 
     @Test
     void invalidCaptchaReturns400() throws Exception {
-        when(authService.login(any()))
+        when(authService.login(any(), anyString()))
                 .thenThrow(new BusinessException(ErrorCode.CAPTCHA_INVALID));
 
         mockMvc.perform(post("/api/auth/login")
@@ -206,7 +208,7 @@ class AuthControllerTest {
 
     @Test
     void wrongPasswordReturns401() throws Exception {
-        when(authService.login(any()))
+        when(authService.login(any(), anyString()))
                 .thenThrow(new BusinessException(ErrorCode.AUTH_FAILED));
 
         mockMvc.perform(post("/api/auth/login")
@@ -254,9 +256,11 @@ class AuthControllerTest {
     }
 
     @Test
-    void loginRateLimitedReturns429() throws Exception {
-        when(rateLimitService.tryAcquire(eq("login:alice"), eq(RateLimitService.Action.LOGIN)))
-                .thenReturn(false);
+    void loginRateLimitedByServiceReturns429() throws Exception {
+        // 登录限流由服务层在验证码校验通过后判定，控制器负责传递来源 IP 并映射错误码
+        when(authService.login(any(), eq("127.0.0.1")))
+                .thenThrow(new BusinessException(ErrorCode.TOO_MANY_REQUESTS,
+                        "登录请求过于频繁，请稍后重试"));
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -265,7 +269,7 @@ class AuthControllerTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
 
-        verify(authService, never()).login(any());
+        verify(authService).login(any(), eq("127.0.0.1"));
     }
 
     @Test

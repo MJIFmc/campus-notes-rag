@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft } from '@element-plus/icons-vue'
+import AppLayout from '@/components/AppLayout.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { init, use } from 'echarts/core'
 import type { ComposeOption, ECElementEvent, EChartsType } from 'echarts/core'
 import { GraphChart } from 'echarts/charts'
@@ -12,6 +13,8 @@ import type { TooltipComponentOption } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { getGraph } from '@/api/graph'
 import type { GraphData } from '@/api/graph'
+import { buildGraphLinks, formatGraphTooltip } from '@/utils/graph'
+import type { GraphTooltipParams } from '@/utils/graph'
 
 use([GraphChart, TooltipComponent, SVGRenderer])
 
@@ -26,6 +29,9 @@ const chart = shallowRef<EChartsType | null>(null)
 
 const nodeCount = computed(() => graph.value.nodes.length)
 const edgeCount = computed(() => graph.value.edges.length)
+const subtitle = computed(() =>
+  loading.value ? '' : `${nodeCount.value} 篇笔记 · ${edgeCount.value} 条链接`,
+)
 
 function buildOption(data: GraphData): GraphOption {
   const degree = new Map<string, number>()
@@ -38,6 +44,7 @@ function buildOption(data: GraphData): GraphOption {
     tooltip: {
       trigger: 'item',
       confine: true,
+      formatter: (params: unknown) => formatGraphTooltip(params as GraphTooltipParams, data),
     },
     series: [
       {
@@ -60,13 +67,13 @@ function buildOption(data: GraphData): GraphOption {
         labelLayout: {
           hideOverlap: true,
         },
+        // Direction is fixed by the backend: referencing note -> referenced note.
         edgeSymbol: ['none', 'arrow'],
-        edgeSymbolSize: 5,
+        edgeSymbolSize: 8,
         lineStyle: {
-          color: '#c0c4cc',
-          width: 0.8,
-          opacity: 0.3,
-          curveness: 0.05,
+          color: '#8c939d',
+          width: 1.4,
+          opacity: 0.65,
         },
         itemStyle: {
           color: '#409eff',
@@ -76,7 +83,7 @@ function buildOption(data: GraphData): GraphOption {
         emphasis: {
           focus: 'adjacency',
           label: { fontWeight: 'bold' },
-          lineStyle: { color: '#409eff', width: 2, opacity: 1 },
+          lineStyle: { color: '#409eff', width: 2.5, opacity: 1 },
         },
         force: {
           repulsion: Math.min(5000, 1000 + data.nodes.length * 100),
@@ -90,10 +97,7 @@ function buildOption(data: GraphData): GraphOption {
           name: node.title,
           symbolSize: Math.min(44, 18 + (degree.get(node.noteId) ?? 0) * 2.5),
         })),
-        links: data.edges.map((edge) => ({
-          source: edge.sourceNoteId,
-          target: edge.targetNoteId,
-        })),
+        links: buildGraphLinks(data.edges),
       },
     ],
   }
@@ -139,9 +143,6 @@ async function loadGraph() {
   }
 }
 
-function handleBack() {
-  router.push({ name: 'home' })
-}
 
 onMounted(() => {
   window.addEventListener('resize', handleResize)
@@ -156,63 +157,49 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="graph-page">
-    <header class="graph-header">
-      <el-button class="back-button" :icon="ArrowLeft" @click="handleBack">返回笔记</el-button>
-      <h1 class="graph-title">知识图谱</h1>
-      <span v-if="!loading" class="graph-count">
-        {{ nodeCount }} 篇笔记 · {{ edgeCount }} 条链接
-      </span>
-    </header>
+  <AppLayout fluid>
+    <div class="graph-page">
+      <div class="fluid-page-header">
+        <PageHeader title="知识图谱" :subtitle="subtitle" />
+      </div>
 
-    <main v-loading="loading" class="graph-body">
+      <main v-loading="loading" class="graph-body">
+      <div v-if="!loading && !loadError && nodeCount > 0" class="graph-legend">
+        <span class="legend-item">
+          <span class="legend-arrow">→</span>
+          箭头：引用者 → 被引用者
+        </span>
+        <span class="legend-item">
+          <span class="legend-curve">⇄</span>
+          双向引用以两条曲线区分
+        </span>
+      </div>
       <div
         v-show="!loading && !loadError && nodeCount > 0"
         ref="chartContainer"
         class="graph-canvas"
       />
-      <div v-if="!loading && loadError" class="graph-state">
+      <div v-if="!loading && loadError" class="graph-state page-state is-error">
         <el-empty :description="`知识图谱加载失败：${loadError}`">
           <el-button type="primary" @click="loadGraph">重试</el-button>
         </el-empty>
       </div>
-      <div v-else-if="!loading && nodeCount === 0" class="graph-state">
+      <div v-else-if="!loading && nodeCount === 0" class="graph-state page-state">
         <el-empty description="暂无笔记，创建笔记并用 [[标题]] 建立双链后即可看到知识图谱" />
       </div>
-    </main>
-  </div>
+      </main>
+    </div>
+  </AppLayout>
 </template>
 
 <style scoped>
 .graph-page {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  height: 100vh;
+  min-height: 0;
   overflow: hidden;
   background: var(--el-bg-color-page, #f5f7fa);
-}
-
-.graph-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  background: var(--el-bg-color, #fff);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.graph-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.graph-count {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
 }
 
 .graph-body {
@@ -221,15 +208,42 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
+.graph-legend {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  pointer-events: none;
+  background: color-mix(in srgb, var(--el-bg-color, #fff) 88%, transparent);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.legend-arrow,
+.legend-curve {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
 .graph-canvas {
   width: 100%;
   height: 100%;
 }
 
 .graph-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
+  margin: 16px 24px 24px;
 }
 </style>

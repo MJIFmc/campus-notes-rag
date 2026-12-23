@@ -2,7 +2,7 @@
  * 文件作用：实现文件上传、列表、下载、删除的核心业务，并同时维护磁盘文件与 file_asset 元数据。
  * 所属层次：业务层（Service）
  * 代码逻辑：
- * 1. list 按 userId 过滤并按 createdAt 倒序查询，转成 FileResponse 列表返回，保证用户只能看到自己的文件。
+ * 1. list 按 userId 过滤并按 sortOrder 升序（同值按 fileId 倒序）查询，转成 FileResponse 列表返回，保证用户只能看到自己的文件；reorder 校验 ID 集合完整且都属于当前用户后持久化新顺序。
  * 2. upload 依次校验空文件、单文件大小、扩展名白名单（大小写归一），再用 UUID 生成 storedName；随后 enforceUserQuota 校验文件数与总容量，Files.copy 不带 REPLACE_EXISTING 以“仅新建”方式落盘防止跟随符号链接，落盘或 insert 失败时 cleanupFailedUpload 清理残留文件。
  * 3. download/delete 均先经 requireOwnedFile 以 fileId+userId 双条件查询，不存在即抛 RESOURCE_NOT_FOUND，实现越权访问与用户隔离；删除时先删磁盘文件再按双条件删记录，文件缺失时仍继续清理元数据。
  * 4. 所有路径都经 storageRoot/userDirectory/storedPath/realTarget 做 toAbsolutePath+normalize+startsWith 校验并拒绝符号链接，防止目录穿越逃逸上传根目录。
@@ -18,8 +18,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -27,6 +30,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -53,10 +57,53 @@ public class FileStorageService {
         return fileAssetMapper.selectList(
                         Wrappers.<FileAsset>lambdaQuery()
                                 .eq(FileAsset::getUserId, userId)
-                                .orderByDesc(FileAsset::getCreatedAt))
+                                .orderByAsc(FileAsset::getSortOrder)
+                                .orderByDesc(FileAsset::getFileId))
                 .stream()
                 .map(FileStorageService::toResponse)
                 .toList();
+    }
+
+    /**
+     * 按前端提交的顺序重排当前用户的全部资料。必须提交完整且不重复的 ID 集合；
+     * 任何不属于当前用户、缺失或多余的 ID 都按“列表已变化”拒绝，避免越权重排或只排一部分。
+     */
+    @Transactional
+    public List<FileResponse> reorder(Long userId, List<Long> fileIds) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "文件顺序不能为空");
+        }
+        if (fileIds.stream().anyMatch(Objects::isNull)) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "文件 ID 不能为空");
+        }
+        Set<Long> requestedIds = new LinkedHashSet<>(fileIds);
+        if (requestedIds.size() != fileIds.size()) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "文件顺序包含重复项");
+        }
+
+        List<FileAsset> owned = fileAssetMapper.selectList(
+                Wrappers.<FileAsset>lambdaQuery()
+                        .eq(FileAsset::getUserId, userId)
+                        .last("FOR UPDATE"));
+        if (owned == null) {
+            owned = List.of();
+        }
+        Map<Long, FileAsset> ownedById = owned.stream()
+                .collect(Collectors.toMap(FileAsset::getFileId, asset -> asset));
+        if (ownedById.size() != requestedIds.size()
+                || !ownedById.keySet().containsAll(requestedIds)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "文件列表已变化，请刷新后重试");
+        }
+
+        List<FileResponse> ordered = new ArrayList<>(requestedIds.size());
+        int position = 0;
+        for (Long fileId : requestedIds) {
+            FileAsset asset = ownedById.get(fileId);
+            asset.setSortOrder(position++);
+            fileAssetMapper.updateById(asset);
+            ordered.add(toResponse(asset));
+        }
+        return List.copyOf(ordered);
     }
 
     public FileResponse upload(Long userId, MultipartFile file) {
@@ -81,7 +128,7 @@ public class FileStorageService {
         Path uploadRoot = storageRoot();
         Path userDirectory = userDirectory(uploadRoot, userId);
         Path target = storedPath(userDirectory, storedName);
-        enforceUserQuota(userId, file.getSize());
+        List<FileAsset> existing = enforceUserQuota(userId, file.getSize());
         try (InputStream input = file.getInputStream()) {
             // Without REPLACE_EXISTING this is a create-new copy and will not follow an
             // existing target, including a symbolic link.
@@ -99,6 +146,7 @@ public class FileStorageService {
         asset.setStoredName(storedName);
         asset.setContentType(contentType(file.getContentType()));
         asset.setSizeBytes(file.getSize());
+        asset.setSortOrder(nextSortOrder(existing));
         asset.setCreatedAt(LocalDateTime.now());
         try {
             fileAssetMapper.insert(asset);
@@ -151,11 +199,11 @@ public class FileStorageService {
         return new FileDeleteResponse(true);
     }
 
-    private void enforceUserQuota(Long userId, long newSizeBytes) {
+    private List<FileAsset> enforceUserQuota(Long userId, long newSizeBytes) {
         List<FileAsset> assets = fileAssetMapper.selectList(
                 Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, userId));
         if (assets == null) {
-            assets = List.of();
+            return List.of();
         }
         if (assets.size() >= properties.getMaxFileCount()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID,
@@ -171,6 +219,24 @@ public class FileStorageService {
             throw new BusinessException(ErrorCode.PARAM_INVALID,
                     "存储空间已达上限（最多 " + properties.getMaxTotalBytes() + " 字节）");
         }
+        return assets;
+    }
+
+    /**
+     * 新上传的资料排在当前列表最前面：取现有最小 sort_order 再减一。
+     * 删除后允许留下空洞，不需要重排既有记录。
+     */
+    static int nextSortOrder(List<FileAsset> existing) {
+        if (existing == null || existing.isEmpty()) {
+            return 0;
+        }
+        int minimum = existing.stream()
+                .map(FileAsset::getSortOrder)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .min()
+                .orElse(0);
+        return minimum - 1;
     }
 
     private FileAsset requireOwnedFile(Long userId, Long fileId) {

@@ -68,7 +68,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 | `note_tag` | 笔记-标签关联 | `(note_id,tag_id)` | `idx_note_tag_tag(tag_id)` | V2 |
 | `note_link` | 双链有向边 | `link_id` | `uk_note_link_source_target`、`idx_note_link_user`、`idx_note_link_target` | V3 |
 | `note_chunk` | 切块与向量 | `chunk_id` | `uk_note_chunk_note_index(note_id,chunk_index)`、`idx_note_chunk_user`、`idx_note_chunk_note` | V4 |
-| `file_asset` | 资料元数据（文件本体在磁盘） | `file_id` | `uk_file_asset_stored_name`、`idx_file_asset_user_created` | V5 |
+| `file_asset` | 资料元数据（文件本体在磁盘） | `file_id` | `uk_file_asset_stored_name`、`idx_file_asset_user_created`、`idx_file_asset_user_sort` | V5、V6 |
 | `ai_setting` | 在线 AI 全局配置覆盖（单行） | `setting_id` | PK / CHECK 单行 | V7 |
 
 ## 4. 表结构明细
@@ -210,15 +210,19 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 | `stored_name` | VARCHAR(100) | 否 | — | 磁盘文件名 `<UUID>.<ext>` |
 | `content_type` | VARCHAR(255) | 否 | — | 上传时客户端声明的 MIME |
 | `size_bytes` | BIGINT | 否 | — | 文件大小（字节） |
+| `sort_order` | INT | 否 | `0` | 升序展示，值越小越靠前；V6 新增 |
 | `created_at` | DATETIME | 否 | `CURRENT_TIMESTAMP` | 上传时间 |
 
 索引：
 
 - `uk_file_asset_stored_name(stored_name)`：磁盘文件名唯一。
-- `idx_file_asset_user_created(user_id, created_at)`：列表按用户、时间倒序。
+- `idx_file_asset_user_created(user_id, created_at)`：历史索引，保留兼容。
+- `idx_file_asset_user_sort(user_id, sort_order, file_id)`：列表按用户自定义顺序读取（V6）。
 - 外键指向 `user`。
 
 文件本体在磁盘 `uploads/<userId>/<stored_name>`，表里只有元数据；删除时先删文件再删记录。
+
+排序约定：列表按 `sort_order ASC, file_id DESC`。V6 回填按 `created_at DESC, file_id DESC` 生成 0 起始序号，升级前后顺序不变；新上传取当前最小值减一，显示在最前面；重排把提交顺序写成 0..n-1；删除不重排、允许空洞。
 
 ### 4.9 ai_setting
 
@@ -288,7 +292,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 ### 现状
 
 - 位置：`backend/src/main/resources/db/migration/`
-- 已执行：`V1__create_user.sql`、`V2__create_note_folder_tag.sql`、`V3__create_note_link.sql`、`V4__create_note_chunk.sql`、`V5__create_file_asset.sql`；后续迁移：`V6__add_file_asset_sort_order.sql`（资料排序，见对应 PR）、`V7__create_ai_setting.sql`（在线 AI 配置）
+- 已执行：`V1__create_user.sql`、`V2__create_note_folder_tag.sql`、`V3__create_note_link.sql`、`V4__create_note_chunk.sql`、`V5__create_file_asset.sql`、`V6__add_file_asset_sort_order.sql`、`V7__create_ai_setting.sql`
 - Flyway 在应用启动时自动执行，记录在 `flyway_schema_history` 表，校验和（checksum）会存下来。
 
 ### 必须遵守
@@ -314,7 +318,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 ```sql
 DROP DATABASE IF EXISTS campus_notes;
 CREATE DATABASE campus_notes CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
--- 重启后端，Flyway 会按迁移版本顺序重建所有表
+-- 重启后端，Flyway 会按 V1–V7 重建所有表
 ```
 
 开发库被清空后，账号也要重建（`campus` 用户），否则后端连不上。

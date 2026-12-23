@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, Refresh, Search } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
+import AppLayout from '@/components/AppLayout.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { getRagSettings, reindexNotes } from '@/api/rag'
 import type { RagSettings } from '@/api/rag'
 import AiConfigCard from '@/components/AiConfigCard.vue'
@@ -100,9 +102,6 @@ async function handleReindex() {
   }
 }
 
-function handleBack() {
-  router.push({ name: 'home' })
-}
 
 function handleOpenSearch() {
   router.push({ name: 'search' })
@@ -121,16 +120,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="settings-page">
-    <header class="settings-header">
-      <el-button class="back-button" :icon="ArrowLeft" @click="handleBack">返回笔记</el-button>
-      <h1 class="settings-title">设置</h1>
-      <el-button class="search-link" link type="primary" :icon="Search" @click="handleOpenSearch">
-        语义搜索
-      </el-button>
-    </header>
+  <AppLayout>
+    <div class="page-shell">
+      <PageHeader title="设置">
+        <template #actions>
+          <el-button link type="primary" :icon="Search" @click="handleOpenSearch">
+            语义搜索
+          </el-button>
+        </template>
+      </PageHeader>
 
-    <main v-loading="loading" class="settings-body">
+      <main v-loading="loading" class="settings-body">
       <el-alert
         class="config-notice"
         type="info"
@@ -217,44 +217,16 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </el-card>
-    </main>
-  </div>
+      </main>
+    </div>
+  </AppLayout>
 </template>
 
 <style scoped>
-.settings-page {
-  min-height: 100vh;
-  color: var(--el-text-color-primary);
-  background: var(--el-bg-color-page, #f5f7fa);
-}
-
-.settings-header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 20px;
-  background: var(--el-bg-color, #fff);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.settings-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.search-link {
-  margin-left: auto;
-}
-
 .settings-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 900px;
-  padding: 24px;
-  margin: 0 auto;
 }
 
 .config-notice {
@@ -341,17 +313,5 @@ onBeforeUnmount(() => {
 .queued-note {
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-@media (max-width: 640px) {
-  .settings-header {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 16px;
-  }
-
-  .settings-body {
-    padding: 16px;
-  }
 }
 </style>

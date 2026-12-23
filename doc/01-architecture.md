@@ -114,6 +114,7 @@ HTTP 请求
 | 状态 | `src/stores/auth.ts`、`notes.ts` | token 存 `localStorage` 的 `campus_notes_token`，用户信息存 Pinia |
 | 请求封装 | `src/api/http.ts` | axios 实例 `baseURL=/api`（可用 `VITE_API_BASE_URL` 覆盖）；请求拦截器加 Bearer；响应拦截器负责 401 统一登出和错误 message 提取；`apiRequest` 解包 `ApiResponse` 并在 `code !== "OK"` 时抛错；blob 下载单独处理错误体 |
 | 页面 | `src/views/*.vue` | 登录、注册、笔记（编辑器 + 文件树 + 双链面板）、图谱、检索、AI 问答、资料、设置、关于 |
+| 布局 | `src/components/AppLayout.vue`、`PageHeader.vue`、`src/styles/app.css` | 全局顶部导航（桌面横向 / 窄屏抽屉）、用户区与退出登录、统一页面标题与内容宽度（`.page-shell`）、通用加载/空/错误状态（`.page-state`）；笔记页窄屏把侧栏收进「笔记列表」抽屉 |
 | Markdown 渲染 | `src/utils/markdown.ts`、`markdownConfig.ts` | md-editor-v3 + markdown-it（开启内联 HTML、脚注、Wiki 链接插件、Mermaid）；预览前用 DOMPurify 清洗；AI 回答用更严格的清洗策略（禁 `style`/`iframe`/`img`） |
 
 前端不做任何业务规则判断，权限和用户隔离完全以后端为准。
@@ -131,9 +132,10 @@ HTTP 请求
 
 登录：
 
-1. `POST /api/auth/login`，按用户名查用户。
-2. 用户不存在或密码不匹配统一返回 401 `AUTH_FAILED`（不暴露用户名是否注册）。
-3. 签发 JWT（HS256，subject=userId，claims 含 username/role，默认 24 小时），返回 `{accessToken, expiresIn, user:{userId, role}}`。
+1. `POST /api/auth/login`，先校验一次性图像验证码（失败返回 400 `CAPTCHA_INVALID`，不进入限流计数）。
+2. 验证码通过后按来源 IP 与归一化用户名（trim + 小写）两层检查限流（各 10 次/分钟，超限 429 `TOO_MANY_REQUESTS`）；只有账号不存在/密码错误的凭据失败才计入次数，成功登录不计数。
+3. 按用户名查用户；用户不存在或密码不匹配统一返回 401 `AUTH_FAILED`（不暴露用户名是否注册）。
+4. 签发 JWT（HS256，subject=userId，claims 含 username/role，默认 24 小时），返回 `{accessToken, expiresIn, user:{userId, role}}`。
 
 JWT 密钥在 `JwtService` 构造时校验：非空、不是示例占位值、UTF-8 字节数 ≥32，否则应用启动失败（快速失败，避免弱密钥上线）。修改密钥会让所有已签发 token 立即失效。
 
@@ -249,7 +251,7 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 | 索引版本校验 | `NoteIndexService` | 处理前、落库前各查一次版本，防止旧任务覆盖新内容 |
 | 事务事件 | `NoteIndexEvent` / `NoteReindexAllEvent` | `@TransactionalEventListener(AFTER_COMMIT)`，避免索引任务读到未提交数据；无事务时 fallback 执行 |
 | 线程池 | `indexExecutor`（2–4 线程，队列 100）、`reindexExecutor`（单线程，队列 1000） | 索引与重建都异步，不阻塞保存请求 |
-| 内存限流 | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户） | `ConcurrentHashMap` 固定窗口，单实例有效 |
+| 内存限流 | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口（最多 10000 个 key，惰性清理过期），单实例有效 |
 | 并发信号量 | AI 问答全局最多 2 个并发 | 防止大模型请求把线程池占满 |
 
 事务边界注意点：

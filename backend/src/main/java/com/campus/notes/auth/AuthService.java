@@ -4,13 +4,16 @@
  * 代码逻辑：
  * 1. register 先用 UsernamePolicy.normalize 归一化用户名并校验密码长度与 UTF-8 字节数，再查询重名，存在则抛 USERNAME_EXISTS。
  * 2. register 先校验图像验证码（一次性消费，失败抛 CAPTCHA_INVALID），再把密码经 BCrypt 编码后写入 User，角色固定为 STUDENT；并发插入冲突由 DuplicateKeyException 兜底转为 USERNAME_EXISTS。
- * 3. login 先用 CaptchaService 校验图像验证码（一次性消费，失败抛 CAPTCHA_INVALID），再按用户名查询用户，用户不存在或密码不匹配统一抛 AUTH_FAILED，避免暴露用户名是否注册。
+ * 3. login 先用 CaptchaService 校验图像验证码（一次性消费，失败抛 CAPTCHA_INVALID），再按
+ *    来源 IP 与归一化用户名（trim + 小写）检查失败凭据限流：验证码无效不消耗配额；只有账号或密码
+ *    校验失败才累加计数；用户不存在或密码不匹配统一抛 AUTH_FAILED，避免暴露用户名是否注册。
  * 4. passwordMatches 对超过 72 字节的密码直接判失败，并捕获 IllegalArgumentException 把异常哈希降级为认证失败而非 500。
  * 5. me 依据 AuthUser 的 userId 回查数据库，用户已被删除时抛 UNAUTHORIZED。
  */
 package com.campus.notes.auth;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,6 +27,7 @@ import com.campus.notes.auth.dto.RegisterRequest;
 import com.campus.notes.auth.dto.UserResponse;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
+import com.campus.notes.common.RateLimitService;
 import com.campus.notes.user.Role;
 import com.campus.notes.user.User;
 import com.campus.notes.user.UserMapper;
@@ -36,13 +40,16 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final CaptchaService captchaService;
+    private final RateLimitService rateLimitService;
 
     public AuthService(UserMapper userMapper, PasswordEncoder passwordEncoder,
-                        JwtService jwtService, CaptchaService captchaService) {
+                        JwtService jwtService, CaptchaService captchaService,
+                        RateLimitService rateLimitService) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.captchaService = captchaService;
+        this.rateLimitService = rateLimitService;
     }
 
     // 用户注册
@@ -76,20 +83,46 @@ public class AuthService {
         return new UserResponse(user.getUserId(), user.getUsername(), user.getRole());
     }
 
-    public AuthResponse login(LoginRequest request) {
-        // 先校验验证码（一次性：无论对错都会作废），再校验账号密码，防止绕过人机校验
+    public AuthResponse login(LoginRequest request, String clientIp) {
+        // 先校验验证码（一次性：无论对错都会作废）；验证码失败不进入限流计数，避免消耗正确用户的登录配额
         if (!captchaService.verify(request.captchaId(), request.captchaCode())) {
             throw new BusinessException(ErrorCode.CAPTCHA_INVALID);
         }
         String username = trimUsername(request.username());
+        // trim + 小写与 UsernamePolicy 的 trim 语义及数据库大小写不敏感排序规则保持一致
+        String normalizedUsername = username.toLowerCase(Locale.ROOT);
+        if (isLoginRateLimited(clientIp, normalizedUsername)) {
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "登录请求过于频繁，请稍后重试");
+        }
         User user = userMapper.selectOne(
                 Wrappers.<User>lambdaQuery().eq(User::getUsername, username));
         if (user == null || !passwordMatches(request.password(), user.getPasswordHash())) {
+            recordLoginFailure(clientIp, normalizedUsername);
             throw new BusinessException(ErrorCode.AUTH_FAILED);
         }
         JwtToken token = jwtService.generate(user);
         return new AuthResponse(token.accessToken(), token.expiresIn(),
                 new LoginUserResponse(user.getUserId(), user.getRole()));
+    }
+
+    private boolean isLoginRateLimited(String clientIp, String normalizedUsername) {
+        return rateLimitService.isLimited(loginIpLimitKey(clientIp), RateLimitService.Action.LOGIN)
+                || rateLimitService.isLimited(loginUserLimitKey(clientIp, normalizedUsername),
+                RateLimitService.Action.LOGIN);
+    }
+
+    private void recordLoginFailure(String clientIp, String normalizedUsername) {
+        rateLimitService.tryAcquire(loginIpLimitKey(clientIp), RateLimitService.Action.LOGIN);
+        rateLimitService.tryAcquire(loginUserLimitKey(clientIp, normalizedUsername),
+                RateLimitService.Action.LOGIN);
+    }
+
+    private static String loginIpLimitKey(String clientIp) {
+        return "login:ip:" + clientIp;
+    }
+
+    private static String loginUserLimitKey(String clientIp, String normalizedUsername) {
+        return "login:user:" + clientIp + ":" + normalizedUsername;
     }
 
     public UserResponse me(AuthUser authUser) {

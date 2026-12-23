@@ -47,8 +47,6 @@ interface ExplorerProps {
   selectedTagId: string | null
   selectedNoteId: string | null
   keyword: string
-  username: string
-  role: string
   loading: boolean
 }
 
@@ -61,8 +59,6 @@ const baseProps: ExplorerProps = {
   selectedTagId: null,
   selectedNoteId: null,
   keyword: '',
-  username: 'alice',
-  role: 'STUDENT',
   loading: false,
 }
 
@@ -92,12 +88,9 @@ function searchInputValue(wrapper: ReturnType<typeof mountExplorer>) {
 }
 
 describe('NoteExplorer', () => {
-  it('renders the app title, user, role, folders, notes, tags and note count', () => {
+  it('renders folders, notes, tags and note count', () => {
     const wrapper = mountExplorer()
 
-    expect(wrapper.text()).toContain('校园笔记')
-    expect(wrapper.text()).toContain('alice')
-    expect(wrapper.text()).toContain('STUDENT')
     for (const folder of folders) expect(wrapper.text()).toContain(folder.name)
     for (const note of notes) expect(wrapper.text()).toContain(note.title)
     for (const tag of tags) expect(wrapper.text()).toContain(tag.name)
@@ -238,18 +231,16 @@ describe('NoteExplorer', () => {
     expect(wrapper.emitted('select-tag')).toEqual([['t2']])
   })
 
-  it('emits new-note, create-folder, create-tag and logout from their buttons', async () => {
+  it('emits new-note, create-folder and create-tag from their buttons', async () => {
     const wrapper = mountExplorer()
 
     await findButtonByText(wrapper, '新建笔记').trigger('click')
     await findButtonByText(wrapper, '新建文件夹').trigger('click')
     await wrapper.find('button[aria-label="新建标签"]').trigger('click')
-    await findButtonByText(wrapper, '退出登录').trigger('click')
 
     expect(wrapper.emitted('new-note')).toHaveLength(1)
     expect(wrapper.emitted('create-folder')).toHaveLength(1)
     expect(wrapper.emitted('create-tag')).toHaveLength(1)
-    expect(wrapper.emitted('logout')).toHaveLength(1)
   })
 
   it('emits select-tag when a tag is clicked and highlights the selected tag', async () => {
