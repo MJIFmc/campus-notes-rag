@@ -78,6 +78,8 @@ public class FileController {
                 .contentType(parseMediaType(download.contentType()))
                 .contentLength(download.contentLength())
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox")
                 .body(download.resource());
     }
 

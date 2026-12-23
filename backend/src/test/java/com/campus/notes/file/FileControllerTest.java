@@ -119,6 +119,8 @@ class FileControllerTest {
                 .andExpect(header().longValue(HttpHeaders.CONTENT_LENGTH, 7L))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("attachment")))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("filename*=UTF-8''")))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", containsString("sandbox")))
                 .andExpect(content().bytes(resource.getByteArray()));
     }
 

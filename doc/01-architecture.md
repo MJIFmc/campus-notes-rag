@@ -229,16 +229,16 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 
 上传：
 
-1. 校验文件非空、≤20MB、扩展名在白名单（`pdf docx txt md png jpg jpeg webp`）。
+1. 校验文件非空、≤20MB、扩展名在白名单（`pdf docx txt md png jpg jpeg webp`），并读取文件头做内容校验（PDF `%PDF-`、DOCX ZIP 头、PNG/JPEG/WebP 魔数、txt/md 不含 NUL）；`Content-Type` 由服务端按扩展名固定，不信任客户端声明。
 2. 校验用户配额：最多 100 个文件、总容量 500MB。
 3. 落盘路径 `uploads/<userId>/<UUID>.<ext>`；根目录取 `toRealPath()`，用户目录和文件名做 `normalize + startsWith` 校验并拒绝符号链接，防止目录穿越。
 4. 用 `Files.copy`（不带 `REPLACE_EXISTING`）以“只新建”方式写文件；写盘或插库失败会清理残留文件。
-5. 成功后写 `file_asset` 元数据，返回文件信息。
+5. 成功后写 `file_asset` 元数据（保存服务端固定的 Content-Type），返回文件信息。
 
 下载/删除：
 
 - 都先按 `file_id + user_id` 查归属，查不到返回 404。
-- 下载时再校验真实路径仍在用户目录下、是普通文件，`Content-Disposition` 用 UTF-8 文件名；文件不存在返回 404。
+- 下载时再校验真实路径仍在用户目录下、是普通文件，`Content-Disposition` 用 UTF-8 文件名，`Content-Type` 按扩展名固定并返回 `X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: default-src 'none'; sandbox`；文件不存在返回 404。
 - 删除先删磁盘文件（不存在也继续），再删元数据。
 - `uploads/` 不对外静态暴露，所有访问都走带 JWT 的接口。
 
@@ -346,6 +346,5 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 | 无 Actuator / 指标 / 链路追踪 | 只能看日志和进程状态判断健康 | 上线前可加 `spring-boot-starter-actuator` 和 Prometheus |
 | 无 Swagger | 接口文档靠 `doc/02-api-and-error.md` 手工维护 | 需要时引入 springdoc，并保持文档同步 |
 | AI 无流式输出 | 长回答等待久，受 120 秒超时限制 | 需要时改 SSE/流式接口 |
-| 上传只校验扩展名，`Content-Type` 取自客户端 | 理论上可上传伪装文件；下载时按客户端声明的类型返回 | 需要时加魔数校验、固定 Content-Type |
 | JWT 无刷新、无服务端登出 | token 到期需重新登录；改密钥后全部失效 | 需要时加 refresh token 和失效名单 |
 | 索引任务队列满会拒绝 | 极端情况下保存后索引任务丢失，笔记停在 `PENDING` | 调大队列或提供手动重建入口（已有 `/api/rag/reindex`） |
