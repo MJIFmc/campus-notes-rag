@@ -39,6 +39,7 @@ const downloadingId = ref<string | null>(null)
 const reordering = ref(false)
 const draggingId = ref<string | null>(null)
 const dragOverId = ref<string | null>(null)
+const DROP_TAIL = '__tail__'
 
 const fileCountText = computed(() => `${files.value.length} 个文件`)
 const canReorder = computed(
@@ -143,13 +144,29 @@ async function handleDelete(file: FileAsset) {
   }
 }
 
-function moveBefore(list: FileAsset[], draggedId: string, targetId: string): FileAsset[] | null {
+function moveRelative(
+  list: FileAsset[],
+  draggedId: string,
+  targetId: string,
+  placeAfter: boolean,
+): FileAsset[] | null {
   const dragged = list.find((item) => item.fileId === draggedId)
   if (!dragged || draggedId === targetId) return null
   const withoutDragged = list.filter((item) => item.fileId !== draggedId)
   const targetIndex = withoutDragged.findIndex((item) => item.fileId === targetId)
   if (targetIndex < 0) return null
-  return [...withoutDragged.slice(0, targetIndex), dragged, ...withoutDragged.slice(targetIndex)]
+  const insertAt = placeAfter ? targetIndex + 1 : targetIndex
+  return [...withoutDragged.slice(0, insertAt), dragged, ...withoutDragged.slice(insertAt)]
+}
+
+function moveToEnd(list: FileAsset[], draggedId: string): FileAsset[] | null {
+  const dragged = list.find((item) => item.fileId === draggedId)
+  if (!dragged) return null
+  const withoutDragged = list.filter((item) => item.fileId !== draggedId)
+  if (list[list.length - 1]?.fileId === draggedId) {
+    return null
+  }
+  return [...withoutDragged, dragged]
 }
 
 function moveByOffset(list: FileAsset[], fileId: string, offset: number): FileAsset[] | null {
@@ -215,7 +232,33 @@ async function handleDrop(event: DragEvent, target: FileAsset) {
   dragOverId.value = null
   if (!draggedId || draggedId === target.fileId || !canReorder.value) return
   const previous = files.value
-  const next = moveBefore(previous, draggedId, target.fileId)
+  const row = event.currentTarget as HTMLElement | null
+  const rect = row?.getBoundingClientRect()
+  const placeAfter = rect ? event.clientY > rect.top + rect.height / 2 : false
+  const next = moveRelative(previous, draggedId, target.fileId, placeAfter)
+  if (!next) return
+  await persistOrder(next, previous)
+}
+
+function handleTailDragOver(event: DragEvent) {
+  if (!draggingId.value || reordering.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dragOverId.value = DROP_TAIL
+}
+
+function handleTailDragLeave() {
+  if (dragOverId.value === DROP_TAIL) dragOverId.value = null
+}
+
+async function handleDropTail(event: DragEvent) {
+  event.preventDefault()
+  const draggedId = draggingId.value ?? event.dataTransfer?.getData('text/plain') ?? null
+  draggingId.value = null
+  dragOverId.value = null
+  if (!draggedId || !canReorder.value) return
+  const previous = files.value
+  const next = moveToEnd(previous, draggedId)
   if (!next) return
   await persistOrder(next, previous)
 }
@@ -263,7 +306,6 @@ function formatDateTime(value: string): string {
   )
 }
 
-
 onMounted(loadFiles)
 </script>
 
@@ -273,173 +315,183 @@ onMounted(loadFiles)
       <PageHeader title="课程资料" subtitle="上传、下载与管理你的课程资料" />
 
       <main class="files-body">
-      <el-card class="upload-card" shadow="never">
-        <template #header>
-          <span class="card-title">上传资料</span>
-        </template>
-        <el-upload
-          class="upload-uploader"
-          drag
-          :accept="FILE_ACCEPT"
-          :show-file-list="false"
-          :disabled="uploading || reordering"
-          :before-upload="beforeUpload"
-          :http-request="handleUpload"
-        >
-          <el-icon class="upload-icon"><UploadFilled /></el-icon>
-          <div class="upload-text">将文件拖到此处，或 <em>点击上传</em></div>
-          <div class="upload-hint">
-            支持 {{ allowedTypesText }}，单个文件不超过 {{ FILE_MAX_SIZE_MB }}MB
-          </div>
-        </el-upload>
-        <el-progress
-          v-if="uploading"
-          class="upload-progress"
-          :percentage="uploadPercent"
-          :stroke-width="6"
-        />
-      </el-card>
-
-      <el-card class="list-card" shadow="never">
-        <template #header>
-          <div class="card-header">
-            <span class="card-title">我的资料</span>
-            <div class="card-header-actions">
-              <span v-if="!loading" class="file-count">{{ fileCountText }}</span>
-              <el-button
-                class="refresh-button"
-                link
-                type="primary"
-                :icon="Refresh"
-                :loading="loading"
-                :disabled="reordering"
-                @click="loadFiles"
-              >
-                刷新
-              </el-button>
+        <el-card class="upload-card" shadow="never">
+          <template #header>
+            <span class="card-title">上传资料</span>
+          </template>
+          <el-upload
+            class="upload-uploader"
+            drag
+            :accept="FILE_ACCEPT"
+            :show-file-list="false"
+            :disabled="uploading || reordering"
+            :before-upload="beforeUpload"
+            :http-request="handleUpload"
+          >
+            <el-icon class="upload-icon"><UploadFilled /></el-icon>
+            <div class="upload-text">将文件拖到此处，或 <em>点击上传</em></div>
+            <div class="upload-hint">
+              支持 {{ allowedTypesText }}，单个文件不超过 {{ FILE_MAX_SIZE_MB }}MB
             </div>
-          </div>
-        </template>
+          </el-upload>
+          <el-progress
+            v-if="uploading"
+            class="upload-progress"
+            :percentage="uploadPercent"
+            :stroke-width="6"
+          />
+        </el-card>
 
-        <el-alert
-          v-if="loadError"
-          class="load-error"
-          type="error"
-          :closable="false"
-          show-icon
-          :title="`资料加载失败：${loadError}`"
-        />
-
-        <p v-if="!loading && !loadError && files.length > 1" class="sort-hint">
-          拖动左侧手柄或使用上下按钮调整顺序，排序结果会自动保存。
-        </p>
-
-        <div v-loading="loading || reordering" class="table-wrap">
-          <div v-if="!loading && !loadError && files.length === 0" class="table-empty">
-            <el-empty description="暂无资料，上传第一份课程资料吧" :image-size="80" />
-          </div>
-          <span v-else-if="!loading && loadError" class="table-empty-text">
-            资料加载失败，请点击“刷新”重试
-          </span>
-          <ul v-else-if="!loading" class="file-list" aria-label="资料列表">
-            <li class="file-row file-row-header" aria-hidden="true">
-              <span class="col-handle">排序</span>
-              <span class="col-name">名称</span>
-              <span class="col-meta">
-                <span class="col-type">类型</span>
-                <span class="col-size">大小</span>
-                <span class="col-time">创建时间</span>
-              </span>
-              <span class="col-actions">操作</span>
-            </li>
-            <li
-              v-for="(row, index) in files"
-              :key="row.fileId"
-              class="file-row"
-              :class="{
-                'is-dragging': draggingId === row.fileId,
-                'is-drag-over': dragOverId === row.fileId,
-                'is-reordering': reordering,
-              }"
-              @dragover="handleDragOver($event, row)"
-              @dragleave="handleDragLeave($event, row)"
-              @drop="handleDrop($event, row)"
-            >
-              <span class="col-handle">
-                <button
-                  type="button"
-                  class="drag-handle"
-                  :draggable="canReorder"
-                  :disabled="!canReorder"
-                  :aria-label="`拖动调整 ${row.name} 的顺序`"
-                  title="拖动排序"
-                  @dragstart="handleDragStart($event, row)"
-                  @dragend="handleDragEnd"
-                >
-                  <el-icon><Rank /></el-icon>
-                </button>
-                <span class="order-buttons">
-                  <button
-                    type="button"
-                    class="order-button"
-                    :disabled="!canReorder || index === 0"
-                    :aria-label="`上移 ${row.name}`"
-                    title="上移"
-                    @click="handleMove(row, -1)"
-                  >
-                    <el-icon><ArrowUp /></el-icon>
-                  </button>
-                  <button
-                    type="button"
-                    class="order-button"
-                    :disabled="!canReorder || index === files.length - 1"
-                    :aria-label="`下移 ${row.name}`"
-                    title="下移"
-                    @click="handleMove(row, 1)"
-                  >
-                    <el-icon><ArrowDown /></el-icon>
-                  </button>
-                </span>
-              </span>
-              <span class="col-name">
-                <el-icon class="file-name-icon"><Document /></el-icon>
-                <span class="file-name-text" :title="row.name">{{ row.name }}</span>
-              </span>
-              <span class="col-meta">
-                <span class="col-type">
-                  <el-tag size="small" type="info" disable-transitions>
-                    {{ typeLabel(row) }}
-                  </el-tag>
-                </span>
-                <span class="col-size">{{ formatSize(row.size) }}</span>
-                <span class="col-time">{{ formatDateTime(row.createdAt) }}</span>
-              </span>
-              <span class="col-actions">
+        <el-card class="list-card" shadow="never">
+          <template #header>
+            <div class="card-header">
+              <span class="card-title">我的资料</span>
+              <div class="card-header-actions">
+                <span v-if="!loading" class="file-count">{{ fileCountText }}</span>
                 <el-button
+                  class="refresh-button"
                   link
                   type="primary"
-                  :icon="Download"
-                  :loading="downloadingId === row.fileId"
-                  :disabled="deletingId === row.fileId || reordering"
-                  @click="handleDownload(row)"
+                  :icon="Refresh"
+                  :loading="loading"
+                  :disabled="reordering"
+                  @click="loadFiles"
                 >
-                  下载
+                  刷新
                 </el-button>
-                <el-button
-                  link
-                  type="danger"
-                  :icon="Delete"
-                  :loading="deletingId === row.fileId"
-                  :disabled="downloadingId === row.fileId || reordering"
-                  @click="handleDelete(row)"
-                >
-                  删除
-                </el-button>
-              </span>
-            </li>
-          </ul>
-        </div>
-      </el-card>
+              </div>
+            </div>
+          </template>
+
+          <el-alert
+            v-if="loadError"
+            class="load-error"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="`资料加载失败：${loadError}`"
+          />
+
+          <p v-if="!loading && !loadError && files.length > 1" class="sort-hint">
+            拖动左侧手柄调整顺序（落在目标行上半区插到前面、下半区插到后面，或拖到底部区域移到末尾），也可用上下按钮微调；排序结果会自动保存。
+          </p>
+
+          <div v-loading="loading || reordering" class="table-wrap">
+            <div v-if="!loading && !loadError && files.length === 0" class="table-empty">
+              <el-empty description="暂无资料，上传第一份课程资料吧" :image-size="80" />
+            </div>
+            <span v-else-if="!loading && loadError" class="table-empty-text">
+              资料加载失败，请点击“刷新”重试
+            </span>
+            <ul v-else-if="!loading" class="file-list" aria-label="资料列表">
+              <li class="file-row file-row-header" aria-hidden="true">
+                <span class="col-handle">排序</span>
+                <span class="col-name">名称</span>
+                <span class="col-meta">
+                  <span class="col-type">类型</span>
+                  <span class="col-size">大小</span>
+                  <span class="col-time">创建时间</span>
+                </span>
+                <span class="col-actions">操作</span>
+              </li>
+              <li
+                v-for="(row, index) in files"
+                :key="row.fileId"
+                class="file-row"
+                :class="{
+                  'is-dragging': draggingId === row.fileId,
+                  'is-drag-over': dragOverId === row.fileId,
+                  'is-reordering': reordering,
+                }"
+                @dragover="handleDragOver($event, row)"
+                @dragleave="handleDragLeave($event, row)"
+                @drop="handleDrop($event, row)"
+              >
+                <span class="col-handle">
+                  <button
+                    type="button"
+                    class="drag-handle"
+                    :draggable="canReorder"
+                    :disabled="!canReorder"
+                    :aria-label="`拖动调整 ${row.name} 的顺序`"
+                    title="拖动排序"
+                    @dragstart="handleDragStart($event, row)"
+                    @dragend="handleDragEnd"
+                  >
+                    <el-icon><Rank /></el-icon>
+                  </button>
+                  <span class="order-buttons">
+                    <button
+                      type="button"
+                      class="order-button"
+                      :disabled="!canReorder || index === 0"
+                      :aria-label="`上移 ${row.name}`"
+                      title="上移"
+                      @click="handleMove(row, -1)"
+                    >
+                      <el-icon><ArrowUp /></el-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="order-button"
+                      :disabled="!canReorder || index === files.length - 1"
+                      :aria-label="`下移 ${row.name}`"
+                      title="下移"
+                      @click="handleMove(row, 1)"
+                    >
+                      <el-icon><ArrowDown /></el-icon>
+                    </button>
+                  </span>
+                </span>
+                <span class="col-name">
+                  <el-icon class="file-name-icon"><Document /></el-icon>
+                  <span class="file-name-text" :title="row.name">{{ row.name }}</span>
+                </span>
+                <span class="col-meta">
+                  <span class="col-type">
+                    <el-tag size="small" type="info" disable-transitions>
+                      {{ typeLabel(row) }}
+                    </el-tag>
+                  </span>
+                  <span class="col-size">{{ formatSize(row.size) }}</span>
+                  <span class="col-time">{{ formatDateTime(row.createdAt) }}</span>
+                </span>
+                <span class="col-actions">
+                  <el-button
+                    link
+                    type="primary"
+                    :icon="Download"
+                    :loading="downloadingId === row.fileId"
+                    :disabled="deletingId === row.fileId || reordering"
+                    @click="handleDownload(row)"
+                  >
+                    下载
+                  </el-button>
+                  <el-button
+                    link
+                    type="danger"
+                    :icon="Delete"
+                    :loading="deletingId === row.fileId"
+                    :disabled="downloadingId === row.fileId || reordering"
+                    @click="handleDelete(row)"
+                  >
+                    删除
+                  </el-button>
+                </span>
+              </li>
+              <li
+                v-if="draggingId"
+                class="file-drop-tail"
+                :class="{ 'is-drag-over': dragOverId === DROP_TAIL }"
+                @dragover="handleTailDragOver"
+                @dragleave="handleTailDragLeave"
+                @drop="handleDropTail"
+              >
+                拖到此处移动到末尾
+              </li>
+            </ul>
+          </div>
+        </el-card>
       </main>
     </div>
   </AppLayout>
@@ -576,6 +628,24 @@ onMounted(loadFiles)
 
 .file-row.is-reordering {
   cursor: progress;
+}
+
+.file-drop-tail {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  text-align: center;
+  background: var(--el-fill-color-lighter);
+  border-top: 1px dashed var(--el-border-color);
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.file-drop-tail.is-drag-over {
+  font-weight: 600;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
 }
 
 .col-handle {
@@ -720,5 +790,4 @@ onMounted(loadFiles)
     grid-area: actions;
   }
 }
-
 </style>

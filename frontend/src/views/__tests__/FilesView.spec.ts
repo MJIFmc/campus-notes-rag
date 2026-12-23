@@ -133,6 +133,68 @@ describe('FilesView', () => {
     expect(rowIds(wrapper)).toEqual(['b.md', 'a.pdf', 'c.png'])
   })
 
+  it('inserts after the target when dropped on its lower half', async () => {
+    reorderFiles.mockResolvedValue({
+      items: [files[1], files[2], files[0]],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rows = wrapper.findAll('li.file-row:not(.file-row-header)')
+    const dataTransfer = {
+      effectAllowed: 'none',
+      dropEffect: 'none',
+      setData: vi.fn(),
+      getData: vi.fn(() => '1'),
+    }
+    await rows[0]!.find('.drag-handle').trigger('dragstart', { dataTransfer })
+    const target = rows[2]!.element as HTMLElement
+    target.getBoundingClientRect = () =>
+      ({
+        x: 0,
+        y: 100,
+        top: 100,
+        left: 0,
+        right: 300,
+        bottom: 140,
+        width: 300,
+        height: 40,
+        toJSON: () => ({}),
+      }) as DOMRect
+    target.dispatchEvent(new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 135 }))
+    await flushPromises()
+
+    expect(reorderFiles).toHaveBeenCalledWith(['2', '3', '1'])
+    expect(rowIds(wrapper)).toEqual(['b.md', 'c.png', 'a.pdf'])
+  })
+
+  it('moves a file to the end through the tail drop zone', async () => {
+    reorderFiles.mockResolvedValue({
+      items: [files[1], files[2], files[0]],
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rows = wrapper.findAll('li.file-row:not(.file-row-header)')
+    const dataTransfer = {
+      effectAllowed: 'none',
+      dropEffect: 'none',
+      setData: vi.fn(),
+      getData: vi.fn(() => '1'),
+    }
+    await rows[0]!.find('.drag-handle').trigger('dragstart', { dataTransfer })
+
+    const tail = wrapper.find('.file-drop-tail')
+    expect(tail.exists()).toBe(true)
+    await tail.trigger('dragover', { dataTransfer })
+    expect(tail.classes()).toContain('is-drag-over')
+    await tail.trigger('drop', { dataTransfer })
+    await flushPromises()
+
+    expect(reorderFiles).toHaveBeenCalledWith(['2', '3', '1'])
+    expect(rowIds(wrapper)).toEqual(['b.md', 'c.png', 'a.pdf'])
+  })
+
   it('disables reordering when there is only one file', async () => {
     listFiles.mockResolvedValue({ items: [files[0]] })
     const wrapper = mountView()
