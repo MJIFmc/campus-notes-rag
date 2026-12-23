@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 class GlobalExceptionHandlerMvcTest {
 
@@ -51,6 +52,14 @@ class GlobalExceptionHandlerMvcTest {
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
     }
 
+    @Test
+    void oversizedUploadMapsToPayloadTooLarge() throws Exception {
+        mockMvc.perform(get("/sample/upload-too-large"))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"))
+                .andExpect(jsonPath("$.message").value("上传内容超过大小限制"));
+    }
+
     @RestController
     static class SampleController {
 
@@ -67,6 +76,11 @@ class GlobalExceptionHandlerMvcTest {
         @GetMapping("/sample/boom")
         String boom() {
             throw new IllegalStateException("boom");
+        }
+
+        @GetMapping("/sample/upload-too-large")
+        String uploadTooLarge() {
+            throw new MaxUploadSizeExceededException(20L * 1024 * 1024);
         }
     }
 }
