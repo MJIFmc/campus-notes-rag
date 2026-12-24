@@ -114,8 +114,10 @@ gh issue close <number>
 - 分支名保持简短，推荐 `feature/<name>`、`fix/<name>`、`docs/<name>`、`chore/<name>`
 - PR 标题同样使用 `type(scope): summary`
 - PR 描述简要说明改动内容、原因和验证方式
-- `fix`、`chore`、`test` 类 PR 建议关联 Issue
 - PR 保持聚焦，一个 PR 只解决一个逻辑问题
+- 先提 Issue 再实现：新功能、较大改动、涉及数据采集或新增外部依赖的改动，必须先有对应 Issue，等维护者回复确认方向后再动手实现；PR 描述用 `Fixes #N`（修复类）或 `Refs #N`（其余）关联
+- 可以免 Issue 的范围：错别字与注释、不改行为的测试补充、纯重构、紧急安全修复（事后补 Issue 并在 PR 中关联）
+- `fix`、`chore`、`test` 类 PR 建议关联 Issue
 
 ## 验证命令
 
