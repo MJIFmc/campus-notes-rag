@@ -5,7 +5,8 @@
  * 1. 建一个临时用户并直接插入 quota-1 条 file_asset 记录，把用户填到只差 1 个文件即达上限。
  * 2. 用线程池同时发起 20 路上传：upload 在事务内先对 user 行加 FOR UPDATE 再计数，因此只有 1 路成功，
  *    其余 19 路在配额校验处被 PARAM_INVALID 拒绝，最终文件数恰好等于上限。
- * 3. 测试不使用 @Transactional（并发需要各自独立的事务），数据在 finally 中显式清理，不影响其他用例。
+ * 3. 测试不使用 @Transactional（并发需要各自独立的事务），数据在 finally 中显式清理，不影响其他用例；
+ *    同时断言用户目录里只有被接受的那一个文件，被拒绝的上传没有残留落盘。
  */
 package com.campus.notes.file;
 
@@ -27,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.util.FileSystemUtils;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -102,9 +104,12 @@ class FileUploadQuotaIntegrationTest {
         } finally {
             fileAssetMapper.delete(Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, user.getUserId()));
             userMapper.deleteById(user.getUserId());
-            try (var stream = Files.list(UPLOAD_DIR.resolve(String.valueOf(user.getUserId())))) {
-                assertThat(stream).isEmpty();
+            // Only the accepted upload ever reached disk; the rejected ones must not have left anything behind.
+            Path userDir = UPLOAD_DIR.resolve(String.valueOf(user.getUserId()));
+            try (var stream = Files.list(userDir)) {
+                assertThat(stream).hasSize(1);
             }
+            FileSystemUtils.deleteRecursively(userDir);
         }
     }
 
