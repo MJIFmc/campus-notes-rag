@@ -68,8 +68,10 @@ jwt:
 | `server.port` | `8080` | `SERVER_PORT` | 后端端口 |
 | `spring.servlet.multipart.max-file-size` | `20MB` | — | 单文件上限，和 `file.max-size-bytes` 保持一致 |
 | `spring.servlet.multipart.max-request-size` | `25MB` | — | 整个 multipart 请求上限，留了表单开销余量 |
+| `spring.servlet.multipart.location` | 未设置（容器临时目录） | `SPRING_SERVLET_MULTIPART_LOCATION`（可选） | multipart 解析落盘的临时目录；请求进入 Controller 前就会完整写入，应指向有容量限制的卷，避免大文件耗尽系统盘 |
 | `spring.config.import` | `.env`、`../.env` | — | 见第 2 节 |
 | `app.cors.allowed-origins` | `http://localhost:5173` | `CORS_ALLOWED_ORIGINS` | CORS 白名单，多个用逗号分隔 |
+| `app.trusted-proxies` | 空 | `TRUSTED_PROXIES` | 受信反向代理（IP/CIDR，逗号分隔），只有对端命中时才采信 `X-Forwarded-For` / `X-Real-IP` |
 
 ### 3.2 数据源
 
@@ -94,7 +96,7 @@ jwt:
 | `file.max-total-bytes` | `524288000`（500MB） | `FILE_MAX_TOTAL_BYTES` | 每用户总容量上限 |
 | `file.allowed-extensions` | `pdf,docx,txt,md,png,jpg,jpeg,webp` | — | 扩展名白名单 |
 
-`file.max-size-bytes` 没有环境变量覆盖，改它要改 `application.yml`；`spring.servlet.multipart.max-file-size` 也要同步改，否则请求在校验之前就被 Spring 拒绝。
+`file.max-size-bytes` 没有环境变量覆盖，改它要改 `application.yml`；`spring.servlet.multipart.max-file-size` 也要同步改，否则请求在校验之前就被 Spring 拒绝。`spring.servlet.multipart.location` 在进入限流/配额校验之前生效，生产部署应显式指向有容量限制的卷（或 tmpfs），不要放任使用系统盘。
 
 ### 3.4 向量化（Ollama）
 
@@ -162,6 +164,7 @@ Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 | `FILE_MAX_FILE_COUNT` | 否 | `100` | 否 | 每用户文件数 |
 | `FILE_MAX_TOTAL_BYTES` | 否 | `524288000` | 否 | 每用户总容量 |
 | `CORS_ALLOWED_ORIGINS` | 生产必填 | `http://localhost:5173` | 否 | 浏览器访问的地址 |
+| `TRUSTED_PROXIES` | 反向代理部署必填 | 空 | 否 | 受信代理 IP/CIDR，逗号分隔；空表示只按 TCP 对端地址限流 |
 | `AI_PROVIDER` | 否 | `deepseek` | 否 | `deepseek` 或 `glm` |
 | `AI_BASE_URL` | 否 | `https://api.deepseek.com` | 否 | OpenAI 兼容接口根地址 |
 | `AI_MODEL` | 否 | `deepseek-chat` | 否 | 模型名 |
@@ -271,7 +274,8 @@ Windows PowerShell 5.1 里 `curl` 是 `Invoke-WebRequest` 的别名，要写成 
 | 日志 `Ollama embedding 请求失败` | Ollama 没启动 | `ollama serve` |
 | 日志 `Ollama 向量维度不匹配：期望 2560，实际 xxx` | 模型和配置维度不一致 | 换回 `qwen3-embedding:4b`，或改 `embedding.dimension` 后重建索引 |
 | 首次建索引很慢 | 纯 CPU 推理 | 等；或配置 GPU |
-| 检索没结果但笔记有内容 | 笔记索引状态不是 `INDEXED` | 看 `/api/rag/settings`，失败就重建 |
+| 检索没结果但笔记有内容 | 笔记索引状态不是 `INDEXED`，或没有已索引笔记（此时直接返回空、不调用 embedding） | 看 `/api/rag/settings`，失败就重建 |
+| 并发检索返回 429 | 单实例已有 4 个检索在跑 | 稍后重试；单请求分块数暂无硬上限，见 01 篇已知限制 |
 | 生产容器里检索 500 | 生产方案没部署 Ollama | 按 `deploy/README.md` 第 10 节补 Ollama 并改 `embedding.base-url` |
 
 ### 换模型
@@ -339,7 +343,8 @@ GLM_API_KEY=...
 - 根目录：`file.upload-dir`，本地默认 `backend/uploads`，容器是 `/app/uploads`（Compose 卷 `uploads`）。
 - 目录结构：`uploads/<userId>/<UUID>.<ext>`，按用户分目录，方便隔离和统计。
 - 元数据在 `file_asset` 表；文件本体不在数据库里。
-- 上传限制：单文件 20MB、用户 100 个/500MB；扩展名白名单；Nginx 限制 25MB。
+- 上传限制：单文件 20MB、用户 100 个/500MB、每用户 20 次/分钟；扩展名白名单；Nginx 限制 25MB。
+- 上传流程：内容校验与临时落盘（`tmp-<storedName>`）在事务外完成，短事务内只做「锁用户行 → 配额校验 → 写元数据 → `ATOMIC_MOVE` 改名」，锁窗口内无大块 I/O；任何失败路径（含事务未提交的 `afterCompletion`）都会删除临时与最终文件。multipart 临时目录由 `spring.servlet.multipart.location` 指定，应放在有容量限制的卷。
 - 安全：根目录 `toRealPath()`，用户目录和文件名 `normalize + startsWith` 校验，拒绝符号链接；`Files.copy` 不带 `REPLACE_EXISTING`，避免跟随已存在的链接；下载前再校验真实路径。
 - 不通过静态资源暴露，必须带 JWT 走 `/api/files/{id}/download`。
 - 备份：`uploads` 卷和数据库要一起备份，否则会出现“有记录没文件”。
@@ -351,17 +356,18 @@ GLM_API_KEY=...
 
 | 组件 | 参数 | 行为 |
 |---|---|---|
-| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，`LinkedHashMap`（access-order）最多 10000 个 key，超限淘汰最久未访问条目；按分钟惰性清理过期窗口；重启清零；多实例各自计数 |
-| `ClientIpResolver` | X-Real-IP → X-Forwarded-For 首跳 → 直连地址 | 认证限流按 IP 计数的来源解析；生产 Nginx 覆盖 X-Real-IP，客户端伪造头无效 |
+| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，按 Action 分区，每个分区一张访问顺序 `LinkedHashMap`、上限 10000 个 key，总上限为 Action 种类数 × 10000；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed，不淘汰已有窗口，新 key 直接按限流处理；其余 Action 超限淘汰最久未访问条目（LRU）；每 60 秒惰性清理过期窗口；重启清零；多实例各自计数 |
+| `ClientIpResolver` | 对端为受信代理时取 X-Forwarded-For 最右侧非受信条目（无 XFF 时用 X-Real-IP），否则用对端地址 | 认证限流按 IP 计数的来源解析；受信范围由 `app.trusted-proxies` 决定，未配置时伪造代理头无效 |
 | `CaptchaService` | 4 位数字+大写验证码，5 分钟有效、一次性 | EasyCaptcha 生成，答案存内存 `ConcurrentHashMap`，惰性清理过期并设容量上限 |
 | AI 并发信号量 | 全局 2 | 每个实例最多 2 个 AI 请求同时进行，超了立即 429 |
+| 检索并发信号量 | 全局 4 | 每个实例最多 4 个语义检索请求同时进行，占满立即 429，请求结束归还名额 |
 | `indexExecutor` | 核心 2、最大 4、队列 100、线程名 `note-index-` | 单篇笔记的索引任务；队列满时提交会失败 |
 | `reindexExecutor` | 单线程、队列 1000、线程名 `note-reindex-` | 全量重建串行执行，避免多用户同时打爆 Ollama |
 | Spring 事件 | `NoteIndexEvent`、`NoteReindexAllEvent` | 事务提交后异步触发；进程重启，队列里未执行的任务丢失 |
 
 排障要点：
 
-- 登录/注册/验证码返回 429：先确认是否真实高频调用；登录仅统计验证码通过后的账号/密码失败（IP 与 IP+归一化用户名两层），无效验证码不会消耗配额；按 IP 限流只锁该来源，重启进程会清零。
+- 登录/注册/验证码返回 429：先确认是否真实高频调用；登录仅统计验证码通过后的账号/密码失败（IP 与 IP+归一化用户名两层），无效验证码不会消耗配额；按 IP 限流只锁该来源，重启进程会清零。若 `LOGIN` / `REGISTER` 分区已被大量唯一 key 填满，新 key 会因 fail-closed 直接被拒绝，直到过期窗口被清理。
 - 验证码一直报 CAPTCHA_INVALID：确认前端在每次失败后刷新了验证码（旧 captchaId 必然已作废）；确认请求体带了 captchaId/captchaCode。
 
 - 日志里看到 `note-index-1`、`note-reindex-1` 线程名，说明是异步索引线程，不是请求线程。

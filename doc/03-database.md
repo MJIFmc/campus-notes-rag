@@ -194,7 +194,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 索引：
 
 - `uk_note_chunk_note_index(note_id, chunk_index)`：重建时“先删后插”，保证不会残留重复块。
-- `idx_note_chunk_user(user_id)`：检索按用户读取全部分块。
+- `idx_note_chunk_user(user_id)`：按用户过滤分块；语义检索再以 `note_id IN (已索引笔记)` 限定查询范围，并只读取打分所需列。
 - `idx_note_chunk_note(note_id)`：按笔记清理。
 - 外键指向 `note`、`user`。
 
@@ -218,9 +218,16 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 - `uk_file_asset_stored_name(stored_name)`：磁盘文件名唯一。
 - `idx_file_asset_user_created(user_id, created_at)`：历史索引，保留兼容。
 - `idx_file_asset_user_sort(user_id, sort_order, file_id)`：列表按用户自定义顺序读取（V6）。
+- 并发控制：`reorder` 对该用户的 `file_asset` 行加 `FOR UPDATE`；`upload` 在短事务内先锁对应 `user` 行（`FileAssetMapper.lockUser`）再做配额计数，因为用户还没有文件时没有 `file_asset` 行可锁。
 - 外键指向 `user`。
 
 文件本体在磁盘 `uploads/<userId>/<stored_name>`，表里只有元数据；删除时先在事务内删记录，提交后再物理删除文件（失败只告警、重试幂等）。
+
+上传的一致性与提交语义：
+
+- 校验（空文件、大小、扩展名、内容嗅探）、创建用户目录与临时落盘都在事务外完成，临时文件名为 `tmp-<stored_name>`，从不写入元数据，下载/删除路径不可见；
+- `FileStorageTx.commitUpload` 使用短事务：锁 `user` 行 → 校验配额 → 插入 `file_asset` → `Files.move(..., ATOMIC_MOVE)` 把临时文件原子改名为最终 `<stored_name>`（文件系统不支持原子移动时回退普通 move）；事务内不读 multipart 流、不拷贝大文件，缩短行锁与数据库连接的持有时间；
+- 配额拒绝、插入失败或改名失败会在抛出前删除临时文件与最终文件；同时注册 `TransactionSynchronization.afterCompletion`，只要事务状态不是 `STATUS_COMMITTED`（例如提交阶段失败或外层事务回滚），就删除临时文件与已改名文件，避免数据库无记录却遗留孤儿文件。
 
 排序约定：列表按 `sort_order ASC, file_id DESC`。V6 回填按 `created_at DESC, file_id DESC` 生成 0 起始序号，升级前后顺序不变；新上传取当前最小值减一，显示在最前面；重排把提交顺序写成 0..n-1；删除不重排、允许空洞。
 
