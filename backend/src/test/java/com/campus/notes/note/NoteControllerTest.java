@@ -4,7 +4,7 @@
  * 代码逻辑：
  * 1. 用 @WebMvcTest(NoteController.class) 只装配 Web 层，@AutoConfigureMockMvc(addFilters = false) 关闭安全过滤器链，@MockitoBean 替换 NoteService，并用 @Import(GlobalExceptionHandler.class) 让业务异常映射为 HTTP 错误码。
  * 2. @BeforeEach 直接向 TestSecurityContextHolder 写入携带 AuthUser(9L, "alice", "STUDENT") 的 UsernamePasswordAuthenticationToken，以绕过被关闭的 SecurityContextHolderFilter；@AfterEach 清理上下文，避免用例之间相互污染。
- * 3. 覆盖创建返回 201 且 indexStatus 为 PENDING、更新成功返回递增 version、陈旧版本返回 409、详情返回 tags/outgoingLinks/backlinks、删除缺少 version 或 version 小于 1 时返回 400 且不触达 Service。
+ * 3. 覆盖创建返回 201 且 indexStatus 为 PENDING、创建触发 NOTE_CREATE 限流超限返回 429 且不触达 Service、更新成功返回递增 version、陈旧版本返回 409、详情返回 tags/outgoingLinks/backlinks、删除缺少 version 或 version 小于 1 时返回 400 且不触达 Service。
  * 4. 覆盖列表的分页与默认值（page=1、pageSize=20）、tagId 透传给 Service，以及 principal 缺失时返回 401 UNAUTHORIZED。
  * 5. 断言 data 中 noteId、folderId 等以字符串形式序列化以避免前端长整型精度丢失，并用 verify/verifyNoInteractions 校验 Service 方法入参及是否被调用。
  */
@@ -45,6 +45,8 @@ import com.campus.notes.auth.AuthUser;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
 import com.campus.notes.common.GlobalExceptionHandler;
+import com.campus.notes.common.RateLimitService;
+import com.campus.notes.common.RateLimitService.Action;
 import com.campus.notes.note.dto.NoteDeleteResponse;
 import com.campus.notes.note.dto.NoteDetailResponse;
 import com.campus.notes.note.dto.NoteLinkResponse;
@@ -64,10 +66,14 @@ class NoteControllerTest {
     @MockitoBean
     NoteService noteService;
 
+    @MockitoBean
+    RateLimitService rateLimitService;
+
     private Authentication authentication;
 
     @BeforeEach
     void setUpSecurityContext() {
+        when(rateLimitService.tryAcquire(any(Long.class), any(Action.class))).thenReturn(true);
         authentication = new UsernamePasswordAuthenticationToken(
                 new AuthUser(9L, "alice", "STUDENT"), null,
                 List.of(new SimpleGrantedAuthority("ROLE_STUDENT")));
@@ -100,7 +106,24 @@ class NoteControllerTest {
                 .andExpect(jsonPath("$.data.linkWarnings").isEmpty())
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
 
+        verify(rateLimitService).tryAcquire(9L, Action.NOTE_CREATE);
         verify(noteService).create(eq(9L), any());
+    }
+
+    @Test
+    void createRateLimitedReturns429WithoutCallingService() throws Exception {
+        when(rateLimitService.tryAcquire(9L, Action.NOTE_CREATE)).thenReturn(false);
+
+        mockMvc.perform(post("/api/notes")
+                        .with(authentication(authentication))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"hello\",\"contentMd\":\"# hi\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andExpect(jsonPath("$.message").value("创建笔记过于频繁，请稍后再试"));
+
+        verify(rateLimitService).tryAcquire(9L, Action.NOTE_CREATE);
+        verifyNoInteractions(noteService);
     }
 
     @Test

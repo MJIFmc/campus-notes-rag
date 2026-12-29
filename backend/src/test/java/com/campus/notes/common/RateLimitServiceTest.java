@@ -1,6 +1,6 @@
 /**
  * 文件作用：用可控时钟验证 RateLimitService 在固定时间窗口内的限流判定，包括超限拒绝、维度与动作隔离、
- * 窗口过期后恢复，以及认证链路新增的字符串键（用户名/IP）与小时级注册窗口。
+ * 窗口过期后恢复、认证链路字符串键、分区隔离与 fail-closed 策略，以及登录多桶复合原子判定/计数。
  * 所属层次：测试层（JUnit 测试）
  * 代码逻辑：
  * 1. 注入 Clock.fixed(START, ZoneOffset.UTC) 构造 RateLimitService，固定当前时间使限流窗口判定可重复。
@@ -9,8 +9,11 @@
  * 4. 字符串键用例验证登录按用户名、验证码按 IP 分别计数互不干扰；注册用例验证 10 次/小时窗口到期后恢复；
  *    Long 重载用例验证与等值字符串键共用计数，既有 AI/RAG 调用语义不变。
  * 5. 容量/清理用例验证 maxEntries 限制、过期窗口惰性清理且区分各 Action 窗口长度；isLimited 用例验证查询不推进计数、过期后复位。
- * 6. 复合方法 anyLimitedAndRecord 用例验证：多桶判定任一命中即拒绝且不推进计数；未命中时 record=true 对每个桶各记 1 次、record=false 不推进计数；键与动作长度不一致抛 IllegalArgumentException。
- * 7. 内部静态类 MutableClock 继承 Clock，仅实现 getZone / withZone / instant，通过 advance 方法手动前移时间，避免测试中 sleep。
+ * 6. 分区用例验证存储按 Action 隔离：验证码表被随机 key 刷满不会淘汰注册窗口；登录/用户名慢桶表满后新 key 被 fail-closed
+ *    拒绝而已有窗口照常工作；各 Action 合计条目数有界。
+ * 7. 复合方法 anyLimitedAndRecord 用例验证：多桶判定任一命中即拒绝且不推进计数；未命中时 record=true 对每个桶各记 1 次、
+ *    record=false 不推进计数；键与动作长度不一致抛 IllegalArgumentException；foreach 兼容分区存储。
+ * 8. 内部静态类 MutableClock 继承 Clock，仅实现 getZone / withZone / instant，通过 advance 方法手动前移时间，避免测试中 sleep。
  */
 package com.campus.notes.common;
 
@@ -114,7 +117,7 @@ class RateLimitServiceTest {
         RateLimitService limiter = new RateLimitService(clock, 10);
 
         limiter.tryAcquire("register:1.2.3.4", Action.REGISTER);
-        limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN);
+        limiter.tryAcquire("login:ip:1.2.3.4:alice", Action.LOGIN);
         clock.advance(Duration.ofMinutes(2));
         limiter.tryAcquire("captcha:1.2.3.4", Action.CAPTCHA);
 
@@ -128,23 +131,23 @@ class RateLimitServiceTest {
         RateLimitService limiter = new RateLimitService(clock);
 
         for (int i = 0; i < 10; i++) {
-            assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+            assertThat(limiter.tryAcquire("login:ip:1.2.3.4:alice", Action.LOGIN)).isTrue();
         }
-        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
-        assertThat(limiter.isLimited("login:ip:1.2.3.5", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:ip:1.2.3.4:alice", Action.LOGIN)).isTrue();
+        assertThat(limiter.isLimited("login:ip:1.2.3.5:alice", Action.LOGIN)).isFalse();
         // 查询不会额外推进计数（仍保持 10 次）
-        assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
+        assertThat(limiter.tryAcquire("login:ip:1.2.3.4:alice", Action.LOGIN)).isFalse();
 
         clock.advance(Duration.ofMinutes(2));
-        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
-        assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+        assertThat(limiter.isLimited("login:ip:1.2.3.4:alice", Action.LOGIN)).isFalse();
+        assertThat(limiter.tryAcquire("login:ip:1.2.3.4:alice", Action.LOGIN)).isTrue();
     }
 
     @Test
     void anyLimitedAndRecordChecksAllBucketsAndRecordsEachWhenNotLimited() {
         MutableClock clock = new MutableClock(START);
         RateLimitService limiter = new RateLimitService(clock);
-        String[] keys = {"login:ip:1.2.3.4", "login:name:alice"};
+        String[] keys = {"login:ip:1.2.3.4:alice", "login:name:alice"};
         Action[] actions = {Action.LOGIN, Action.LOGIN_NAME};
 
         // 未命中：record=false 只检查，不推进任何桶
@@ -154,7 +157,7 @@ class RateLimitServiceTest {
         // record=true 在同一把锁内对两个桶各记 1 次
         assertThat(limiter.anyLimitedAndRecord(keys, actions, true)).isFalse();
         assertThat(limiter.trackedKeyCount()).isEqualTo(2);
-        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:ip:1.2.3.4:alice", Action.LOGIN)).isFalse();
         assertThat(limiter.isLimited("login:name:alice", Action.LOGIN_NAME)).isFalse();
     }
 
@@ -163,12 +166,12 @@ class RateLimitServiceTest {
         MutableClock clock = new MutableClock(START);
         RateLimitService limiter = new RateLimitService(clock);
 
-        // 预先打满 IP 快桶（10 次/分钟）
+        // 预先打满 IP+用户名快桶（10 次/分钟）
         for (int i = 0; i < 10; i++) {
-            assertThat(limiter.tryAcquire("login:ip:1.2.3.4", Action.LOGIN)).isTrue();
+            assertThat(limiter.tryAcquire("login:ip:1.2.3.4:alice", Action.LOGIN)).isTrue();
         }
 
-        String[] keys = {"login:ip:1.2.3.4", "login:name:alice"};
+        String[] keys = {"login:ip:1.2.3.4:alice", "login:name:alice"};
         Action[] actions = {Action.LOGIN, Action.LOGIN_NAME};
         assertThat(limiter.anyLimitedAndRecord(keys, actions, true)).isTrue();
         // 任一桶命中即拒绝，其余桶不推进计数
@@ -184,10 +187,10 @@ class RateLimitServiceTest {
     void anyLimitedAndRecordRespectsPerActionWindows() {
         MutableClock clock = new MutableClock(START);
         RateLimitService limiter = new RateLimitService(clock);
-        String[] keys = {"login:ip:1.2.3.4", "login:name:alice"};
+        String[] keys = {"login:ip:1.2.3.4:alice", "login:name:alice"};
         Action[] actions = {Action.LOGIN, Action.LOGIN_NAME};
 
-        // 直接打满 name 慢桶（50 次/小时）；复合调用会连带填充 IP 快桶（10 次/分钟），
+        // 直接打满 name 慢桶（50 次/小时）；复合调用会连带填充 IP+用户名快桶（10 次/分钟），
         // 因此预填必须绕过复合方法
         for (int i = 0; i < 50; i++) {
             assertThat(limiter.tryAcquire("login:name:alice", Action.LOGIN_NAME)).isTrue();
@@ -196,7 +199,7 @@ class RateLimitServiceTest {
 
         // 快桶窗口（1 分钟）早已滚动重置，仍被慢桶拦住
         clock.advance(Duration.ofMinutes(2));
-        assertThat(limiter.isLimited("login:ip:1.2.3.4", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:ip:1.2.3.4:alice", Action.LOGIN)).isFalse();
         assertThat(limiter.anyLimitedAndRecord(keys, actions, false)).isTrue();
 
         clock.advance(Duration.ofMinutes(59));
@@ -211,6 +214,109 @@ class RateLimitServiceTest {
                 limiter.anyLimitedAndRecord(new String[]{"k1", "k2"},
                         new Action[]{Action.LOGIN}, true))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void fullCaptchaStoreDoesNotEvictRegisterWindows() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 100);
+
+        assertThat(limiter.tryAcquire("register:198.51.100.8", Action.REGISTER)).isTrue();
+        for (int i = 0; i < 500; i++) {
+            assertThat(limiter.tryAcquire("captcha:10.0." + i / 250 + "." + i, Action.CAPTCHA)).isTrue();
+        }
+        assertThat(limiter.trackedKeyCount(Action.CAPTCHA)).isEqualTo(100);
+
+        // 注册窗口未被验证码洪泛挤掉：10 次后仍应拒绝
+        for (int i = 0; i < 9; i++) {
+            assertThat(limiter.tryAcquire("register:198.51.100.8", Action.REGISTER)).isTrue();
+        }
+        assertThat(limiter.tryAcquire("register:198.51.100.8", Action.REGISTER)).isFalse();
+    }
+
+    @Test
+    void fullLoginStoreRejectsNewKeysWithoutEvictingExistingWindows() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 3);
+
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.1:alice", Action.LOGIN)).isTrue();
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.2:alice", Action.LOGIN)).isTrue();
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.3:alice", Action.LOGIN)).isTrue();
+        assertThat(limiter.trackedKeyCount(Action.LOGIN)).isEqualTo(3);
+
+        // 表满：新 key 不被记录，直接按超限处理（fail-closed）
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.4:alice", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:ip:10.0.0.4:alice", Action.LOGIN)).isTrue();
+        assertThat(limiter.trackedKeyCount(Action.LOGIN)).isEqualTo(3);
+
+        // 已有窗口照常工作：最久未访问的 10.0.0.1 没有被淘汰，其余额度仍可用
+        for (int i = 0; i < 9; i++) {
+            assertThat(limiter.tryAcquire("login:ip:10.0.0.1:alice", Action.LOGIN)).isTrue();
+        }
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.1:alice", Action.LOGIN)).isFalse();
+        assertThat(limiter.isLimited("login:ip:10.0.0.1:alice", Action.LOGIN)).isTrue();
+        assertThat(limiter.tryAcquire("login:ip:10.0.0.2:alice", Action.LOGIN)).isTrue();
+    }
+
+    @Test
+    void fullLoginNameStoreRejectsNewKeysWithoutEvictingExistingWindows() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 3);
+
+        assertThat(limiter.tryAcquire("login:name:alice", Action.LOGIN_NAME)).isTrue();
+        assertThat(limiter.tryAcquire("login:name:bob", Action.LOGIN_NAME)).isTrue();
+        assertThat(limiter.tryAcquire("login:name:carol", Action.LOGIN_NAME)).isTrue();
+        assertThat(limiter.trackedKeyCount(Action.LOGIN_NAME)).isEqualTo(3);
+
+        // LOGIN_NAME 慢桶同样 fail-closed：表满时新用户名不被记录、直接按超限处理
+        assertThat(limiter.tryAcquire("login:name:dave", Action.LOGIN_NAME)).isFalse();
+        assertThat(limiter.isLimited("login:name:dave", Action.LOGIN_NAME)).isTrue();
+        assertThat(limiter.trackedKeyCount(Action.LOGIN_NAME)).isEqualTo(3);
+
+        // 已有用户名窗口照常工作，没有被新 key 挤掉
+        for (int i = 0; i < 49; i++) {
+            assertThat(limiter.tryAcquire("login:name:alice", Action.LOGIN_NAME)).isTrue();
+        }
+        assertThat(limiter.tryAcquire("login:name:alice", Action.LOGIN_NAME)).isFalse();
+        assertThat(limiter.tryAcquire("login:name:bob", Action.LOGIN_NAME)).isTrue();
+
+        // 复合原子方法也遵守 fail-closed，不为未记录的新用户名腾位置
+        String[] keys = {"login:ip:10.0.0.9:dave", "login:name:dave"};
+        Action[] actions = {Action.LOGIN, Action.LOGIN_NAME};
+        assertThat(limiter.anyLimitedAndRecord(keys, actions, true)).isTrue();
+        assertThat(limiter.trackedKeyCount(Action.LOGIN_NAME)).isEqualTo(3);
+    }
+
+    @Test
+    void lruActionsStillEvictWhenTheirStoreIsFull() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 2);
+
+        assertThat(limiter.tryAcquire("captcha:10.0.0.1", Action.CAPTCHA)).isTrue();
+        assertThat(limiter.tryAcquire("captcha:10.0.0.2", Action.CAPTCHA)).isTrue();
+        assertThat(limiter.tryAcquire("captcha:10.0.0.3", Action.CAPTCHA)).isTrue();
+
+        // 最久未访问的 10.0.0.1 被淘汰，而不是拒绝新 key
+        assertThat(limiter.isLimited("captcha:10.0.0.3", Action.CAPTCHA)).isFalse();
+        assertThat(limiter.isLimited("captcha:10.0.0.1", Action.CAPTCHA)).isFalse();
+        assertThat(limiter.trackedKeyCount(Action.CAPTCHA)).isEqualTo(2);
+    }
+
+    @Test
+    void totalEntriesStayBoundedAcrossActions() {
+        RateLimitService limiter = new RateLimitService(Clock.fixed(START, ZoneOffset.UTC), 50);
+
+        for (int i = 0; i < 200; i++) {
+            String key = "key:" + i;
+            limiter.tryAcquire(key, Action.CAPTCHA);
+            limiter.tryAcquire(key, Action.AI_CHAT);
+            limiter.tryAcquire(key, Action.RAG_SEARCH);
+            limiter.tryAcquire(key, Action.RAG_REINDEX);
+            limiter.tryAcquire(key, Action.LOGIN);
+            limiter.tryAcquire(key, Action.LOGIN_NAME);
+            limiter.tryAcquire(key, Action.REGISTER);
+            limiter.tryAcquire(key, Action.FILE_UPLOAD);
+            limiter.tryAcquire(key, Action.NOTE_CREATE);
+        }
+
+        // 每个分区最多 maxEntries 条，合计最多 Action 数 × maxEntries
+        assertThat(limiter.trackedKeyCount()).isEqualTo(Action.values().length * 50);
     }
 
     private static final class MutableClock extends Clock {

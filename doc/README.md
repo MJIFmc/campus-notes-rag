@@ -74,7 +74,7 @@ campus-notes-rag/
 │       ├── main/resources/
 │       │   ├── application.yml
 │       │   └── db/migration/     # Flyway V1–V7
-│       └── test/                 # 31 个测试类，含 3 个 @SpringBootTest 集成测试
+│       └── test/                 # 41 个测试类，含 4 个 @SpringBootTest 集成测试
 ├── frontend/                     # Vue 3 + Vite
 │   ├── src/api/                  # 与后端一一对应的请求封装
 │   ├── src/views/                # 笔记、图谱、检索、AI、资料、设置、关于
@@ -129,7 +129,7 @@ FLUSH PRIVILEGES;
 docker compose up -d          # 在仓库根目录执行
 ```
 
-它会把 3306 映射到宿主机，库名、账号、密码和 `application.yml` 的默认值一致。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V6`。
+它只把 3306 映射到 `127.0.0.1`（同网段其他主机连不上），库名、账号、密码和 `application.yml` 的默认值一致；`MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` 可在 `.env` 中覆盖。表结构不用手动建，后端启动时 Flyway 自动执行 `V1`–`V6`。
 
 ### 2. 准备 .env
 
@@ -247,7 +247,7 @@ npm run dev
 
 ### 集成测试的数据库
 
-3 个 `@SpringBootTest` 集成测试连接 `localhost:3306/campus_notes_test`，不会清空开发库。本机第一次跑测试前要准备测试库：
+4 个 `@SpringBootTest` 集成测试连接 `localhost:3306/campus_notes_test`，不会清空开发库。本机第一次跑测试前要准备测试库：
 
 ```sql
 CREATE DATABASE IF NOT EXISTS campus_notes_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -271,7 +271,8 @@ CI 里由 MySQL service 容器自动创建这个库。
 | `Unknown database 'campus_notes'` | 库没建 | 执行建库 SQL；Flyway 只建表，不建库 |
 | Flyway 报 `Validate failed` / checksum mismatch | 改动过已经执行过的迁移脚本 | 不要改历史脚本，新增下一个版本号的迁移脚本；本地可删库重建（生产必须走备份和评审） |
 | `Port 8080 was already in use` / 5173 被占用 | 端口冲突 | 停掉占用进程，或改 `server.port` / Vite 端口 |
-| 日志反复出现 `Ollama embedding 请求失败` | Ollama 没启动或地址不对 | 启动 `ollama serve`，确认 11434 端口可访问；不影响笔记保存 |
+| 日志反复出现 `Ollama embedding request failed against ...`（需 DEBUG 级别） | Ollama 没启动或地址不对；响应 `message` 不再包含服务地址 | 启动 `ollama serve`，确认 11434 端口可访问；不影响笔记保存 |
+| 设置页服务地址显示“已配置（地址仅管理员可见）” | 非管理员调用 `GET /api/ai/settings` 或 `GET /api/rag/settings` 时 `baseUrl` 返回空串 | 正常行为；需要查看或修改地址请使用 ADMIN 账号 |
 | 语义检索返回空 | 笔记的索引还没建好，或索引是 `FAILED` | 看 `GET /api/rag/settings` 的状态统计，必要时 `POST /api/rag/reindex` 重建 |
 | AI 问答提示“AI 服务未配置” | 没有配置 API Key | 在 `.env` 配 `AI_API_KEY` 或对应厂商的 Key，重启后端 |
 | 前端请求 401 | 未登录或 token 过期 | 重新登录；改了 `JWT_SECRET` 后所有旧 token 都会失效，属正常 |
@@ -283,7 +284,7 @@ CI 里由 MySQL service 容器自动创建这个库。
 - 所有密钥、密码只放 `.env` 或部署机器的环境变量。`.env` 已 gitignore；`.env.example`、`deploy/env.production.example` 只允许空值或 `change-me` 占位。
 - `uploads/`、`node_modules/`、`dist/`、`target/` 都不进 git。
 - 改接口、加配置、动表结构时，同一个 PR 里更新 `doc/` 下对应文档。
-- 上线前按 [05-deployment-ops.md](05-deployment-ops.md) 的安全清单过一遍：HTTPS、只暴露 80/443、数据库和后端不映射公网端口、备份可用。
+- 上线前按 [05-deployment-ops.md](05-deployment-ops.md) 的安全清单过一遍：HTTPS、只暴露 80/443、数据库和后端不映射公网端口、备份可用；普通用户看不到内部 AI/Ollama 服务地址（`baseUrl` 仅 ADMIN 返回真实值）。
 
 ## 文档维护约定
 

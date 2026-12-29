@@ -6,9 +6,12 @@
  * 2. 注册用例先统一打桩验证码通过，验证用户名首尾空格被裁剪、密码经 BCrypt 编码后落库、角色固定为 STUDENT，并用 ArgumentCaptor 断写入参；另有验证码不过时先于用户名检查失败的用例。
  * 3. 参数化用例覆盖保留用户名、非法用户名（空格、连字符、中文、脚本标签、过短）以及超 BCrypt 72 字节和全空白密码的拒绝。
  * 4. 注册用例还验证并发下 insert 抛 DuplicateKeyException 时被映射为 USERNAME_EXISTS，且查重命中后不再执行插入。
- * 5. 登录用例先打桩验证码通过，验证密码匹配后由 JwtService 生成令牌、返回 expiresIn 与不带用户名的 LoginUserResponse，用户不存在或密码错误统一抛 AUTH_FAILED，验证码不过抛 CAPTCHA_INVALID。
- * 6. 登录限流用例覆盖：验证码不通过时不触碰限流（#20）；IP 或归一化 name key 达到上限返回 TOO_MANY_REQUESTS；失败在同一个复合调用里推进 IP 与 name 两个桶；成功不消耗失败配额；同 IP 不同用户名共享 IP 快桶、大小写/空白变体命中同一个归一化 name 慢桶（#65：IP 桶拦不住换 IP、name 桶拦同一账号的多 IP 爆破，二者互不牵连）。
- * 6. me 用例验证按主键查询用户，用户已删除时抛 UNAUTHORIZED 而不是返回空对象。
+ * 5. 登录用例先打桩验证码通过，验证密码匹配后由 JwtService 生成令牌；用户不存在时仍对占位哈希执行一次 matches（#64，
+ *    避免计时侧信道）且错误码与限流计数不变、返回 expiresIn 与不带用户名的 LoginUserResponse，用户不存在或密码错误统一抛 AUTH_FAILED，验证码不过抛 CAPTCHA_INVALID。
+ * 6. 登录限流用例覆盖：验证码不通过时不触碰限流（#20）；IP+归一化用户名快桶或归一化用户名慢桶达到上限返回 TOO_MANY_REQUESTS；
+ *    失败通过同一个原子调用同时推进两个桶，并发下计数不超过上限；成功不消耗失败配额；同出口 IP 不同用户互不连坐（核心验收 1）；
+ *    同一用户名 50 个不同 IP 各失败 1 次后所有 IP 被慢桶拦截（核心验收 2）；大小写/空白变体命中同一个归一化 key。
+ * 7. me 用例验证按主键查询用户，用户已删除时抛 UNAUTHORIZED 而不是返回空对象。
  */
 package com.campus.notes.auth;
 
@@ -23,7 +26,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -207,7 +217,8 @@ class AuthServiceTest {
     void loginRejectsWhenIpRateLimitedAfterCaptcha() {
         when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(rateLimitService.anyLimitedAndRecord(
-                argThat(keys -> Arrays.equals(keys, new String[]{"login:ip:203.0.113.10", "login:name:alice"})),
+                argThat(keys -> Arrays.equals(keys,
+                        new String[]{"login:ip:203.0.113.10:alice", "login:name:alice"})),
                 argThat(actions -> Arrays.equals(actions, new RateLimitService.Action[]{
                         RateLimitService.Action.LOGIN, RateLimitService.Action.LOGIN_NAME})),
                 eq(false)))
@@ -228,7 +239,8 @@ class AuthServiceTest {
     void loginRejectsWhenNameBucketRateLimited() {
         when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
         when(rateLimitService.anyLimitedAndRecord(
-                argThat(keys -> Arrays.equals(keys, new String[]{"login:ip:203.0.113.10", "login:name:alice"})),
+                argThat(keys -> Arrays.equals(keys,
+                        new String[]{"login:ip:203.0.113.10:alice", "login:name:alice"})),
                 any(RateLimitService.Action[].class),
                 eq(false)))
                 .thenReturn(true);
@@ -252,16 +264,76 @@ class AuthServiceTest {
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
 
-        // 检查（不计数）与失败计数各自一次复合调用，失败计数落在 IP + 归一化 name 两个桶
+        // 预检查（record=false）只判定；失败路径用同一次原子调用（record=true）完成判定+计数，
+        // key 为 IP + 归一化用户名快桶与归一化用户名慢桶
         verify(rateLimitService).anyLimitedAndRecord(
-                argThat(keys -> Arrays.equals(keys, new String[]{"login:ip:203.0.113.10", "login:name:alice"})),
+                argThat(keys -> Arrays.equals(keys,
+                        new String[]{"login:ip:203.0.113.10:alice", "login:name:alice"})),
                 argThat(actions -> Arrays.equals(actions, new RateLimitService.Action[]{
                         RateLimitService.Action.LOGIN, RateLimitService.Action.LOGIN_NAME})),
                 eq(false));
         verify(rateLimitService).anyLimitedAndRecord(
-                argThat(keys -> Arrays.equals(keys, new String[]{"login:ip:203.0.113.10", "login:name:alice"})),
+                argThat(keys -> Arrays.equals(keys,
+                        new String[]{"login:ip:203.0.113.10:alice", "login:name:alice"})),
                 argThat(actions -> Arrays.equals(actions, new RateLimitService.Action[]{
                         RateLimitService.Action.LOGIN, RateLimitService.Action.LOGIN_NAME})),
+                eq(true));
+    }
+
+    @Test
+    void loginReturns429WhenAtomicFailureCheckFindsBucketFilledConcurrently() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        when(rateLimitService.anyLimitedAndRecord(any(String[].class), any(RateLimitService.Action[].class), eq(false)))
+                .thenReturn(false);
+        when(rateLimitService.anyLimitedAndRecord(any(String[].class), any(RateLimitService.Action[].class), eq(true)))
+                .thenReturn(true);
+        when(userMapper.selectOne(any())).thenReturn(existingUser());
+        when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice", "wrongpass", "captcha-1", "9K7A"), "203.0.113.10"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
+    }
+
+    @Test
+    void loginHashesPasswordAgainstDummyHashWhenUserDoesNotExist() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        when(userMapper.selectOne(any())).thenReturn(null);
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("ghost", "password123", "captcha-1", "9K7A"), "203.0.113.10"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
+
+        // 用户不存在也走一次 BCrypt 比对（#64），并且失败仍通过原子复合调用写入两个桶
+        verify(passwordEncoder).matches(eq("password123"), argThat(hash -> hash.startsWith("$2a$10$")));
+        verify(rateLimitService).anyLimitedAndRecord(
+                argThat(keys -> Arrays.equals(keys,
+                        new String[]{"login:ip:203.0.113.10:ghost", "login:name:ghost"})),
+                argThat(actions -> Arrays.equals(actions, new RateLimitService.Action[]{
+                        RateLimitService.Action.LOGIN, RateLimitService.Action.LOGIN_NAME})),
+                eq(true));
+        verify(jwtService, never()).generate(any(User.class));
+    }
+
+    @Test
+    void loginSkipsDummyHashWhenPasswordExceedsBcryptByteLimit() {
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        when(userMapper.selectOne(any())).thenReturn(null);
+        String tooLong = "x".repeat(73);
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("ghost", tooLong, "captcha-1", "9K7A"), "203.0.113.10"))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
+
+        // 72 字节保护对占位哈希同样生效：超长口令不做 BCrypt 运算，但仍计入失败限流
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
+        verify(rateLimitService).anyLimitedAndRecord(
+                argThat(keys -> Arrays.equals(keys,
+                        new String[]{"login:ip:203.0.113.10:ghost", "login:name:ghost"})),
+                any(RateLimitService.Action[].class),
                 eq(true));
     }
 
@@ -280,31 +352,46 @@ class AuthServiceTest {
     }
 
     @Test
-    void loginSameIpDifferentUsernamesShareIpQuotaOnThisInstance() {
+    void sameNatIpFailureOfUserADoesNotBlockUserBSuccess() {
         RateLimitService realLimiter = new RateLimitService();
         AuthService service = new AuthService(userMapper, passwordEncoder, jwtService,
                 captchaService, realLimiter);
         when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
-        when(userMapper.selectOne(any())).thenReturn(existingUser());
-        when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
-        String ip = "198.51.100.7";
+        User alice = existingUser();
+        User bob = new User();
+        bob.setUserId(10L);
+        bob.setUsername("bob");
+        bob.setPasswordHash("hashed-bob");
+        bob.setRole("STUDENT");
+        when(userMapper.selectOne(any())).thenReturn(alice);
+        when(passwordEncoder.matches("wrongpass", "hashed-password")).thenReturn(false);
+        String sharedIp = "198.51.100.7";
 
+        // 同一出口 IP 下 alice 连续失败 10 次打满 IP+alice 快桶
         for (int i = 0; i < 10; i++) {
-            String username = "user" + i;
             assertThatThrownBy(() -> service.login(
-                    new LoginRequest(username, "wrongpass", "captcha-1", "9K7A"), ip))
+                    new LoginRequest("alice", "wrongpass", "captcha-1", "9K7A"), sharedIp))
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
         }
-        // 同一 IP 第 11 个不同用户名被 IP 维度拦截
+        // alice 自己第 11 次被快桶拦截
         assertThatThrownBy(() -> service.login(
-                new LoginRequest("user11", "wrongpass", "captcha-1", "9K7A"), ip))
+                new LoginRequest("alice", "wrongpass", "captcha-1", "9K7A"), sharedIp))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
+
+        // 同一出口 IP 的 bob 用正确密码仍可登录成功（核心验收 1：校园 NAT 不连坐）
+        when(userMapper.selectOne(any())).thenReturn(bob);
+        when(passwordEncoder.matches("password123", "hashed-bob")).thenReturn(true);
+        when(jwtService.generate(bob)).thenReturn(new JwtToken("jwt-bob", 86400));
+        AuthResponse response = service.login(
+                new LoginRequest("bob", "password123", "captcha-1", "9K7A"), sharedIp);
+        assertThat(response.accessToken()).isEqualTo("jwt-bob");
+        assertThat(response.user()).isEqualTo(new LoginUserResponse(10L, "STUDENT"));
     }
 
     @Test
-    void ipBucketBlocksIpButNotOtherIpsForSameUsername() {
+    void ipUserBucketBlocksSameIpAndUsernameButNotOtherIpsForSameUsername() {
         RateLimitService realLimiter = new RateLimitService();
         AuthService service = new AuthService(userMapper, passwordEncoder, jwtService,
                 captchaService, realLimiter);
@@ -341,7 +428,7 @@ class AuthServiceTest {
         when(userMapper.selectOne(any())).thenReturn(existingUser());
         when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
 
-        // 50 个不同 IP 各对 alice 失败 1 次：打满 name 慢桶（50 次/小时）
+        // 50 个不同 IP 各对 alice 失败 1 次：打满用户名慢桶（50 次/小时，跨 IP 共享）
         for (int i = 1; i <= 50; i++) {
             final String ip = "203.0.113." + i;
             assertThatThrownBy(() -> service.login(
@@ -350,16 +437,62 @@ class AuthServiceTest {
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
         }
 
-        // 之后任意 IP（包括全新 IP）登录 alice 都被 name 桶拦截
+        // 之后任意 IP（包括全新 IP）请求 alice 都被用户名慢桶拦截（核心验收 2）
         assertThatThrownBy(() -> service.login(
                 new LoginRequest("alice", "password123", "captcha-1", "9K7A"), "203.0.200.1"))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
-        // 但同一全新 IP 登录别的用户名不受牵连（IP 桶只有 1 次失败）
+        // 但同一全新 IP 登录别的用户名不受牵连（该 IP+bob 快桶与 bob 慢桶均未满）
         assertThatThrownBy(() -> service.login(
                 new LoginRequest("bob", "wrongpass", "captcha-1", "9K7A"), "203.0.200.1"))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AUTH_FAILED));
+    }
+
+    @Test
+    void concurrentFailuresStopAtLimitViaAtomicCheckAndRecord() throws Exception {
+        RateLimitService realLimiter = new RateLimitService();
+        AuthService service = new AuthService(userMapper, passwordEncoder, jwtService,
+                captchaService, realLimiter);
+        when(captchaService.verify("captcha-1", "9K7A")).thenReturn(true);
+        when(userMapper.selectOne(any())).thenReturn(existingUser());
+        when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
+        String ip = "198.51.100.42";
+        int threads = 20;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ErrorCode>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        service.login(new LoginRequest("alice", "wrongpass", "captcha-1", "9K7A"), ip);
+                        return null;
+                    } catch (BusinessException e) {
+                        return e.getErrorCode();
+                    }
+                }));
+            }
+            start.countDown();
+            int authFailed = 0;
+            int tooManyRequests = 0;
+            for (Future<ErrorCode> future : futures) {
+                ErrorCode code = future.get(10, TimeUnit.SECONDS);
+                if (code == ErrorCode.AUTH_FAILED) {
+                    authFailed++;
+                } else if (code == ErrorCode.TOO_MANY_REQUESTS) {
+                    tooManyRequests++;
+                }
+            }
+            // 原子判定+计数保证最多只有 10 次失败真正落桶，其余并发请求返回 429
+            assertThat(authFailed).isEqualTo(10);
+            assertThat(tooManyRequests).isEqualTo(10);
+            assertThat(realLimiter.isLimited("login:ip:" + ip + ":alice",
+                    RateLimitService.Action.LOGIN)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
