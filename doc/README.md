@@ -271,7 +271,8 @@ CI 里由 MySQL service 容器自动创建这个库。
 | `Unknown database 'campus_notes'` | 库没建 | 执行建库 SQL；Flyway 只建表，不建库 |
 | Flyway 报 `Validate failed` / checksum mismatch | 改动过已经执行过的迁移脚本 | 不要改历史脚本，新增下一个版本号的迁移脚本；本地可删库重建（生产必须走备份和评审） |
 | `Port 8080 was already in use` / 5173 被占用 | 端口冲突 | 停掉占用进程，或改 `server.port` / Vite 端口 |
-| 日志反复出现 `Ollama embedding 请求失败` | Ollama 没启动或地址不对 | 启动 `ollama serve`，确认 11434 端口可访问；不影响笔记保存 |
+| 日志反复出现 `Ollama embedding request failed against ...`（需 DEBUG 级别） | Ollama 没启动或地址不对；响应 `message` 不再包含服务地址 | 启动 `ollama serve`，确认 11434 端口可访问；不影响笔记保存 |
+| 设置页服务地址显示“已配置（地址仅管理员可见）” | 非管理员调用 `GET /api/ai/settings` 或 `GET /api/rag/settings` 时 `baseUrl` 返回空串 | 正常行为；需要查看或修改地址请使用 ADMIN 账号 |
 | 语义检索返回空 | 笔记的索引还没建好，或索引是 `FAILED` | 看 `GET /api/rag/settings` 的状态统计，必要时 `POST /api/rag/reindex` 重建 |
 | AI 问答提示“AI 服务未配置” | 没有配置 API Key | 在 `.env` 配 `AI_API_KEY` 或对应厂商的 Key，重启后端 |
 | 前端请求 401 | 未登录或 token 过期 | 重新登录；改了 `JWT_SECRET` 后所有旧 token 都会失效，属正常 |
@@ -283,7 +284,7 @@ CI 里由 MySQL service 容器自动创建这个库。
 - 所有密钥、密码只放 `.env` 或部署机器的环境变量。`.env` 已 gitignore；`.env.example`、`deploy/env.production.example` 只允许空值或 `change-me` 占位。
 - `uploads/`、`node_modules/`、`dist/`、`target/` 都不进 git。
 - 改接口、加配置、动表结构时，同一个 PR 里更新 `doc/` 下对应文档。
-- 上线前按 [05-deployment-ops.md](05-deployment-ops.md) 的安全清单过一遍：HTTPS、只暴露 80/443、数据库和后端不映射公网端口、备份可用。
+- 上线前按 [05-deployment-ops.md](05-deployment-ops.md) 的安全清单过一遍：HTTPS、只暴露 80/443、数据库和后端不映射公网端口、备份可用；普通用户看不到内部 AI/Ollama 服务地址（`baseUrl` 仅 ADMIN 返回真实值）。
 
 ## 文档维护约定
 
