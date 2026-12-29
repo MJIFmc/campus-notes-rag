@@ -7,6 +7,8 @@
  *    其余 19 路在配额校验处被 PARAM_INVALID 拒绝，最终文件数恰好等于上限。
  * 3. 测试不使用 @Transactional（并发需要各自独立的事务），数据在 finally 中显式清理，不影响其他用例；
  *    同时断言用户目录里只有被接受的那一个文件，被拒绝的上传没有残留落盘。
+ * 4. 另用 TransactionTemplate 在真实 Spring 事务中上传后标记回滚，验证 TransactionSynchronization.afterCompletion
+ *    在非 STATUS_COMMITTED 时会清理临时文件与已改名的最终文件（issue #56）。
  */
 package com.campus.notes.file;
 
@@ -32,6 +34,8 @@ import org.springframework.util.FileSystemUtils;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.campus.notes.common.BusinessException;
@@ -64,6 +68,9 @@ class FileUploadQuotaIntegrationTest {
 
     @Autowired
     FileStorageProperties properties;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     @Test
     void concurrentUploadsCannotExceedFileCountQuota() throws Exception {
@@ -109,6 +116,40 @@ class FileUploadQuotaIntegrationTest {
             try (var stream = Files.list(userDir)) {
                 assertThat(stream).hasSize(1);
             }
+            FileSystemUtils.deleteRecursively(userDir);
+        }
+    }
+
+    @Test
+    void rolledBackTransactionCleansUpUploadedFileAndTempFile() throws Exception {
+        User user = insertUser();
+        Path userDir = UPLOAD_DIR.resolve(String.valueOf(user.getUserId()));
+        String[] storedName = new String[1];
+        try {
+            TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+            transactionTemplate.executeWithoutResult(status -> {
+                fileStorageService.upload(user.getUserId(), textFile());
+                List<FileAsset> uploaded = fileAssetMapper.selectList(
+                        Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, user.getUserId()));
+                assertThat(uploaded).hasSize(1);
+                storedName[0] = uploaded.get(0).getStoredName();
+                // 事务内已改名到最终文件；标记回滚后必须由 afterCompletion 清理。
+                assertThat(userDir.resolve(storedName[0])).exists();
+                status.setRollbackOnly();
+            });
+
+            // 元数据随事务回滚，磁盘上的最终文件与 tmp-* 临时文件都不能残留。
+            assertThat(fileStorageService.list(user.getUserId())).isEmpty();
+            assertThat(userDir.resolve(storedName[0])).doesNotExist();
+            try (var stream = Files.list(userDir)) {
+                List<String> names = stream.map(path -> path.getFileName().toString()).toList();
+                assertThat(names).noneMatch(name -> name.startsWith("tmp-"));
+                assertThat(names).doesNotContain(storedName[0]);
+                assertThat(names).isEmpty();
+            }
+        } finally {
+            fileAssetMapper.delete(Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, user.getUserId()));
+            userMapper.deleteById(user.getUserId());
             FileSystemUtils.deleteRecursively(userDir);
         }
     }

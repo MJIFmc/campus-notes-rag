@@ -23,6 +23,7 @@ frontend 容器（Nginx）
 - 资源：建议 2 核 4G 内存、40G 磁盘起步。前端构建吃内存，2G 机器可能在 `npm run build` 阶段 OOM。
 - 网络：只映射前端 80（可用 `HTTP_PORT` 改）；MySQL 8080/3306 不映射宿主机。
 - 数据卷：`campus-notes_mysql_data`（MySQL 数据）、`campus-notes_uploads`（上传文件）。
+- 上传 multipart 临时目录：用 `spring.servlet.multipart.location`（或 `SPRING_SERVLET_MULTIPART_LOCATION`）指向有容量限制的卷，避免大文件请求在限流/配额校验前写满系统盘。
 - 单实例：后端没有集群能力，发布期间有短暂停机；不能滚动升级。
 - 生产方案不包含 Ollama，所以语义检索、索引、AI 问答在现方案下不可用；需要时按 `deploy/README.md` 第 10 节补。
 
@@ -360,7 +361,7 @@ Flyway 没有自动 down 脚本，数据库回滚只有两条路：
 | AI 问答全部 500 | Key 未配/失效、上游限流、超时 | 看 `message` 和日志；确认 `AI_*` 配置与 Key 额度 |
 | 检索全部 500 | Ollama 没起或地址不通（生产方案本来就没 Ollama） | 本机启动 Ollama；生产按需补服务 |
 | 上传返回 413 | 文件超过 Nginx 的 25MB | 调大 `nginx.conf` 的 `client_max_body_size`，并同步调大 `spring.servlet.multipart.max-file-size` 和 `file.max-size-bytes`；注意 20–25MB 的文件当前由后端 multipart 拒绝，返回 500 而不是 413 |
-| 磁盘满 | 上传文件或 MySQL 数据增长 | 清旧备份/旧镜像；扩容磁盘；检查 `uploads` 异常大文件 |
+| 磁盘满 | 上传文件、multipart 临时目录或 MySQL 数据增长 | 清旧备份/旧镜像；扩容磁盘；检查 `uploads` 异常大文件；确认 `spring.servlet.multipart.location` 指向有容量限制的卷并清理残留临时文件 |
 | 所有用户登录/验证码很快触发 429 | 后端没把 Nginx 识别为受信代理，所有请求都按同一个对端 IP 限流 | 确认 `TRUSTED_PROXIES` 覆盖 frontend 容器所在网段（与 `DOCKER_SUBNET` 一致） |
 | MySQL 起不来 | 数据目录权限、密码变更、磁盘满 | 看 `docker compose logs mysql`；需要时从备份恢复 |
 | 80 端口被占用 | 其他 Web 服务 | 改 `HTTP_PORT` 并放行对应端口 |
