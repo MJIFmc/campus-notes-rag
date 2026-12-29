@@ -274,7 +274,8 @@ Windows PowerShell 5.1 里 `curl` 是 `Invoke-WebRequest` 的别名，要写成 
 | 日志 `Ollama embedding 请求失败` | Ollama 没启动 | `ollama serve` |
 | 日志 `Ollama 向量维度不匹配：期望 2560，实际 xxx` | 模型和配置维度不一致 | 换回 `qwen3-embedding:4b`，或改 `embedding.dimension` 后重建索引 |
 | 首次建索引很慢 | 纯 CPU 推理 | 等；或配置 GPU |
-| 检索没结果但笔记有内容 | 笔记索引状态不是 `INDEXED` | 看 `/api/rag/settings`，失败就重建 |
+| 检索没结果但笔记有内容 | 笔记索引状态不是 `INDEXED`，或没有已索引笔记（此时直接返回空、不调用 embedding） | 看 `/api/rag/settings`，失败就重建 |
+| 并发检索返回 429 | 单实例已有 4 个检索在跑 | 稍后重试；单请求分块数暂无硬上限，见 01 篇已知限制 |
 | 生产容器里检索 500 | 生产方案没部署 Ollama | 按 `deploy/README.md` 第 10 节补 Ollama 并改 `embedding.base-url` |
 
 ### 换模型
@@ -359,6 +360,7 @@ GLM_API_KEY=...
 | `ClientIpResolver` | 对端为受信代理时取 X-Forwarded-For 最右侧非受信条目（无 XFF 时用 X-Real-IP），否则用对端地址 | 认证限流按 IP 计数的来源解析；受信范围由 `app.trusted-proxies` 决定，未配置时伪造代理头无效 |
 | `CaptchaService` | 4 位数字+大写验证码，5 分钟有效、一次性 | EasyCaptcha 生成，答案存内存 `ConcurrentHashMap`，惰性清理过期并设容量上限 |
 | AI 并发信号量 | 全局 2 | 每个实例最多 2 个 AI 请求同时进行，超了立即 429 |
+| 检索并发信号量 | 全局 4 | 每个实例最多 4 个语义检索请求同时进行，占满立即 429，请求结束归还名额 |
 | `indexExecutor` | 核心 2、最大 4、队列 100、线程名 `note-index-` | 单篇笔记的索引任务；队列满时提交会失败 |
 | `reindexExecutor` | 单线程、队列 1000、线程名 `note-reindex-` | 全量重建串行执行，避免多用户同时打爆 Ollama |
 | Spring 事件 | `NoteIndexEvent`、`NoteReindexAllEvent` | 事务提交后异步触发；进程重启，队列里未执行的任务丢失 |

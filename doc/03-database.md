@@ -194,7 +194,7 @@ jdbc:mysql://localhost:3306/campus_notes?useUnicode=true&characterEncoding=utf8&
 索引：
 
 - `uk_note_chunk_note_index(note_id, chunk_index)`：重建时“先删后插”，保证不会残留重复块。
-- `idx_note_chunk_user(user_id)`：检索按用户读取全部分块。
+- `idx_note_chunk_user(user_id)`：按用户过滤分块；语义检索再以 `note_id IN (已索引笔记)` 限定查询范围，并只读取打分所需列。
 - `idx_note_chunk_note(note_id)`：按笔记清理。
 - 外键指向 `note`、`user`。
 
