@@ -66,6 +66,7 @@ jwt:
 | 配置 | 默认值 | 环境变量 | 说明 |
 |---|---|---|---|
 | `server.port` | `8080` | `SERVER_PORT` | 后端端口 |
+| `server.address` | `127.0.0.1` | `SERVER_ADDRESS` | 监听地址；默认仅回环，避免开发机/裸机直接对外暴露。`deploy/docker-compose.yml` 为 backend 显式设置 `SERVER_ADDRESS: 0.0.0.0` 以便被 Nginx 访问；本地 `java -jar` 若要外部访问需自行设置该环境变量 |
 | `spring.servlet.multipart.max-file-size` | `20MB` | — | 单文件上限，和 `file.max-size-bytes` 保持一致 |
 | `spring.servlet.multipart.max-request-size` | `25MB` | — | 整个 multipart 请求上限，留了表单开销余量 |
 | `spring.servlet.multipart.location` | 未设置（容器临时目录） | `SPRING_SERVLET_MULTIPART_LOCATION`（可选） | multipart 解析落盘的临时目录；请求进入 Controller 前就会完整写入，应指向有容量限制的卷，避免大文件耗尽系统盘 |
@@ -164,6 +165,7 @@ Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 | `FILE_MAX_FILE_COUNT` | 否 | `100` | 否 | 每用户文件数 |
 | `FILE_MAX_TOTAL_BYTES` | 否 | `524288000` | 否 | 每用户总容量 |
 | `CORS_ALLOWED_ORIGINS` | 生产必填 | `http://localhost:5173` | 否 | 浏览器访问的地址 |
+| `SERVER_ADDRESS` | 否 | `127.0.0.1` | 否 | 后端监听地址；默认仅回环，Compose 内显式设为 `0.0.0.0`，本地 jar 需要外部访问时设置 |
 | `TRUSTED_PROXIES` | 反向代理部署必填 | 空 | 否 | 受信代理 IP/CIDR，逗号分隔；空表示只按 TCP 对端地址限流 |
 | `AI_PROVIDER` | 否 | `deepseek` | 否 | `deepseek` 或 `glm` |
 | `AI_BASE_URL` | 否 | `https://api.deepseek.com` | 否 | OpenAI 兼容接口根地址 |
