@@ -539,7 +539,7 @@ curl -s -X DELETE "http://localhost:8080/api/notes/12?version=4" \
 
 | 参数 | 必填 | 约束 |
 |---|---|---|
-| `query` | 是 | trim 后不能为空 |
+| `query` | 是 | 长度 ≤1000 字符，trim 后不能为空 |
 | `topK` | 否 | 1–20，默认 5 |
 
 ```json
@@ -562,9 +562,10 @@ curl -s -X DELETE "http://localhost:8080/api/notes/12?version=4" \
 ```
 
 - `score` 是余弦相似度，越大越相关，范围理论上是 -1 到 1。
-- 只返回当前用户 `INDEXED` 状态笔记的分块；没有命中返回 `{"results":[]}`。
-- Ollama 没启动时返回 500 `INTERNAL_ERROR`，`message` 会提示 Ollama 服务地址。
-- 限流：每用户 30 次/分钟，超限 429。
+- 只查询当前用户 `INDEXED` 状态笔记的分块；没有已索引笔记时直接返回 `{"results":[]}`，不调用 embedding、也不查分块表；有已索引笔记但没有命中同样返回空结果。
+- 校验顺序：`query` 超过 1000 字符在限流前直接返回 400 `PARAM_INVALID`（不消耗配额）；`topK` 越界、`query` trim 后为空返回 400 `PARAM_INVALID`。
+- 限流：每用户 30 次/分钟，超限返回 429 `TOO_MANY_REQUESTS`；每实例全局最多 4 个并发检索，占满时立即返回 429 `TOO_MANY_REQUESTS`（“语义检索服务当前繁忙，请稍后再试”），请求结束后归还名额。
+- 存在已索引笔记且 Ollama 不可用时返回 500 `INTERNAL_ERROR`，响应 `message` 只提示“Ollama embedding 服务暂时不可用，请联系管理员检查向量服务配置”，不再包含服务地址；实际地址只记录在服务端 DEBUG 日志（`Ollama embedding request failed against ...`）。没有已索引笔记时不会访问 Ollama。
 
 ### 8.2 索引配置与状态
 
@@ -588,6 +589,8 @@ curl -s -X DELETE "http://localhost:8080/api/notes/12?version=4" \
   "requestId": "...."
 }
 ```
+
+- `baseUrl`：仅 `ADMIN` 返回真实值；其他登录用户恒为空字符串 `""`，设置页对空值显示“已配置（地址仅管理员可见）”。`provider` / `model` / `dimension` 仍对所有登录用户可见。
 
 ### 8.3 重建索引
 
@@ -662,6 +665,7 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 
 字段说明：
 
+- `baseUrl`：仅 `ADMIN` 返回真实地址；其他登录用户在 `GET/PATCH/DELETE` 响应中恒为空字符串 `""`（避免泄露内网服务拓扑），页面显示“已配置（地址仅管理员可见）”（未配置时 AI 配置卡片显示“—”）。
 - `configured`：当前生效配置是否配置了 Key（在线或环境变量）。
 - `apiKeyMasked`：已配置时为固定掩码 `••••••••`，未配置为空串；掩码与真实 Key 无关，接口任何情况下都不返回 Key 本身。
 - `apiKeySource`：`runtime`（在线加密配置）/ `environment`（环境变量）/ `none`。
@@ -682,9 +686,10 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 ```
 
 - `provider` 仅支持 `deepseek` / `glm`；`model` 1–100 字符；`apiKey` 1–512 个可见 ASCII 字符。
-- `baseUrl` 在**在线配置中只允许公网 HTTPS 地址**：不能带 userinfo、查询参数、片段或 `..` 路径；`localhost`、`*.local`、`*.internal`、回环/私网/链路本地/CGNAT/元数据地址（含解析到这些地址的域名）会被拒绝（400 `PARAM_INVALID`）。本地/Ollama 等内网地址请通过环境变量 `AI_BASE_URL` 配置，该路径不受此限制。
+- `baseUrl` 在**在线配置中只允许公网 HTTPS 地址**：不能带 userinfo、查询参数、片段或 `..` 路径；`localhost`、`*.local`、`*.internal`、回环/私网/链路本地/CGNAT/元数据地址（含解析到这些地址的域名），以及内嵌 IPv4 的 IPv6 过渡前缀 NAT64（`64:ff9b::/96`、`64:ff9b:1::/48`）、6to4（`2002::/16`）、Teredo（`2001::/32`）会被拒绝（400 `PARAM_INVALID`）。本地/Ollama 等内网地址请通过环境变量 `AI_BASE_URL` 配置，该路径不受此限制。
 - **Key 与来源绑定**：在线 Key 绑定到保存时的 `baseUrl` 来源（协议 + 主机 + 生效端口）。修改来源时必须在同一请求中填写新的 `apiKey` 或设置 `clearApiKey: true`，否则返回 400 `PARAM_INVALID`；只修改路径、模型等不改变来源的字段时可以留空 `apiKey` 保留原 Key。
 - **环境变量 Key 回退限制**：在线覆盖存在但没有在线 Key（或密文解密失败）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源时才会回退使用环境变量 Key；否则视为未配置（`configured=false`），避免把环境变量 Key 发往被修改过的主机。
+- **运行时复核与整体回退**：每次请求解析当前配置（`current()`）都会重新读取在线覆盖并对 `baseUrl` 再执行一次公网 HTTPS 策略校验（防止保存后被改库或 DNS 变化绕过保存时校验）；校验失败时记录 WARN（日志包含地址、绝不包含 Key），并整体回退环境变量配置（provider/baseUrl/model/Key 均取环境变量/默认值，忽略在线覆盖）。
 - `clearApiKey: true` 清除在线 Key，且不能与 `apiKey` 同时出现（否则 400）；`apiKey` 留空且不 clear 表示保持已保存在线 Key 不变。
 - 保存后立即生效，无需重启；在线覆盖优先于环境变量。返回结构与 `GET` 相同，仍只含掩码。
 - 非 `ADMIN` 调用返回 403 `FORBIDDEN`（“仅管理员可以修改 AI 配置”）。
@@ -694,7 +699,7 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 `POST /api/ai/settings/test`（仅 `ADMIN`）：请求体可带 `provider/baseUrl/model/apiKey` 草稿值，向模型发一次最小请求测试连通性。成功返回 `data: {"ok": true}`；失败返回统一错误结构，`message` 以“连接测试失败：”开头，不包含 Key 或上游响应体。安全规则：
 
 - 请求未传 `apiKey` 时，只能测试当前生效的同一个 `baseUrl`（可用已保存/环境变量 Key），请求里指定其他 `baseUrl` 会返回 400，避免把旧 Key 发往新地址。
-- 请求传入 `apiKey` 时，可用它测试草稿 `baseUrl`；草稿 `baseUrl` 同样必须满足公网 HTTPS 策略（拒绝私网/回环/元数据地址）。
+- 请求传入 `apiKey` 时，可用它测试草稿 `baseUrl`；草稿 `baseUrl` 同样必须满足公网 HTTPS 策略（拒绝私网/回环/元数据地址及 NAT64/6to4/Teredo 等 IPv6 过渡前缀）。
 
 **管理员初始化**：项目没有用户管理界面，`ADMIN` 需直接改库并让该用户重新登录（JWT 中的 role 才会更新）：
 
@@ -749,6 +754,9 @@ curl -s -X POST http://localhost:8080/api/files \
 | 扩展名白名单 | `pdf`、`docx`、`txt`、`md`、`png`、`jpg`、`jpeg`、`webp` |
 | 每用户文件数 | 100 个（`FILE_MAX_FILE_COUNT`） |
 | 每用户总容量 | 500MB（`FILE_MAX_TOTAL_BYTES`，524288000 字节） |
+| 上传频率 | 20 次/分钟（每用户），超限 429 `TOO_MANY_REQUESTS` |
+
+上传流程：内容校验在事务外完成，先临时落盘为 `tmp-<storedName>`，再由短事务完成「锁用户行 → 配额校验 → 写元数据 → `ATOMIC_MOVE` 改名为最终文件」；事务未提交（含提交失败或外层回滚）时会清理临时与最终文件，不遗留孤儿文件。`spring.servlet.multipart.location` 应指向有容量限制的卷（multipart 解析在进入 Controller 前就会落盘）。
 
 成功（HTTP 201）返回文件元数据，结构同列表项。
 
@@ -800,7 +808,7 @@ curl -s -X POST http://localhost:8080/api/files \
 | `VERSION_CONFLICT` | 409 | 版本冲突 | 更新/删除笔记时版本号不是最新 | 重新拉详情取最新 `version` 再提交 |
 | `CONFLICT` | 409 | 冲突 | 409 状态的通用兜底（`/error` 或 `ResponseStatusException` 映射） | 看日志 |
 | `PAYLOAD_TOO_LARGE` | 413 | 请求体过大 | 上传文件超过 Spring multipart 上限 | 减小文件到 20MB 以内；前端已提前校验 |
-| `TOO_MANY_REQUESTS` | 429 | 请求过于频繁，请稍后重试 | 登录失败凭据超限、注册超限、验证码获取超限、AI 问答 >10 次/分、检索 >30 次/分、重建索引 5 分钟内重复、AI 并发占满 | 等窗口过去；检查是否前端循环调用 |
+| `TOO_MANY_REQUESTS` | 429 | 请求过于频繁，请稍后重试 | 登录失败凭据超限、注册超限、验证码获取超限、AI 问答 >10 次/分、检索 >30 次/分或检索并发占满、重建索引 5 分钟内重复、上传 >20 次/分、AI 并发占满 | 等窗口过去；检查是否前端循环调用 |
 | `INTERNAL_ERROR` | 500 | 服务器内部错误 | 未预期异常、Ollama 不可用、AI 服务失败/未配 Key、文件磁盘错误 | 拿 `X-Request-Id` 查服务端日志 |
 
 补充说明：
@@ -818,14 +826,16 @@ curl -s -X POST http://localhost:8080/api/files \
 | 获取验证码 | 30 次/分钟 | 每来源 IP | 429“验证码请求过于频繁，请稍后重试” |
 | AI 问答 | 10 次/分钟 | 每用户 | 429“AI 问答请求过于频繁，请稍后再试” |
 | 语义检索 | 30 次/分钟 | 每用户 | 429“检索请求过于频繁，请稍后再试” |
+| 语义检索并发 | 4 个同时进行 | 每实例全局 | 429“语义检索服务当前繁忙，请稍后再试” |
 | 重建索引 | 1 次/5 分钟 | 每用户 | 429“重建索引过于频繁，请 5 分钟后再试” |
 | AI 并发 | 2 个同时进行 | 每实例全局 | 429“AI 服务当前繁忙，请稍后再试” |
-| 文件 | 100 个 / 500MB | 每用户 | 400 `PARAM_INVALID` |
+| 上传文件 | 20 次/分钟 | 每用户 | 429“上传过于频繁，请稍后再试” |
+| 文件 | 100 个 / 500MB | 每用户；上传在短事务内先对 `user` 行加 `FOR UPDATE` 再计数，同一用户的并发上传串行校验，不会同时越过上限；大文件校验与临时落盘在事务外完成 | 400 `PARAM_INVALID` |
 | 笔记标签 | 20 个 | 每篇笔记 | 400 `PARAM_INVALID` |
 
-限流是内存固定窗口计数，**只在单实例内有效**，重启后清零；多实例部署时会各自计数。计数容器最多保留 10000 个窗口 key，超出淘汰最久未使用的条目，并按分钟惰性清理过期窗口；验证码校验不通过不会写入登录限流计数。
+限流是内存固定窗口计数，**只在单实例内有效**，重启后清零；多实例部署时会各自计数。计数容器按 Action 分区，每个分区最多保留 10000 个窗口 key（总上限为 Action 种类数 × 10000）；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed：不淘汰已有窗口，新 key 直接按超限处理，其余 Action 超出上限时淘汰最久未使用的条目；每 60 秒惰性清理过期窗口；验证码校验不通过不会写入登录限流计数。
 
-登录/注册/验证码按来源 IP 限流时，IP 解析优先级为 `X-Real-IP` → `X-Forwarded-For` 首跳 → 直连地址。生产环境 Nginx 会用 `proxy_set_header X-Real-IP $remote_addr` 覆盖该头，客户端无法伪造；后端只监听 `127.0.0.1` 且位于 Nginx 之后，伪造 `X-Forwarded-For` 首跳绕过限流在生产无效（仅在本地直连后端开发时可能遇到）。
+登录/注册/验证码按来源 IP 限流。来源 IP 的解析规则：只有当 TCP 对端地址命中 `TRUSTED_PROXIES`（`app.trusted-proxies`）配置的受信代理时才读取代理头，此时取 `X-Forwarded-For` 最右侧的非受信条目（没有 XFF 时用 `X-Real-IP`）；其余情况一律使用 TCP 对端地址。因此直连后端或在受信代理之外伪造 `X-Forwarded-For` / `X-Real-IP` 都不会改变限流 key。compose 部署默认把前端 Nginx 容器所在网段设为受信代理，见 `deploy/README.md`。
 
 ## 13. 字段约束汇总
 
@@ -839,7 +849,7 @@ curl -s -X POST http://localhost:8080/api/files \
 | 笔记列表 | `keyword` | ≤100 字符；`pageSize` 1–100 |
 | 文件夹 | `name` | trim 后 1–50 字符；层级 ≤5 |
 | 标签 | `name` | trim 后 1–50 字符 |
-| 检索 | `query` | trim 后非空；`topK` 1–20 |
+| 检索 | `query` | 长度 ≤1000 字符，trim 后非空；`topK` 1–20 |
 | AI | `question` | 1–1000 字符；`topK` 1–10 |
 | 文件 | 单文件 | ≤20MB；扩展名白名单；用户上限 100 个 / 500MB |
 | 双链 | `[[...]]` 内容 | 1–300 字符，不含换行；支持 `文件夹/标题`、`标题\|别名`、`标题#锚点` |

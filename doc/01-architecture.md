@@ -206,13 +206,13 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 
 ### 6.7 语义检索
 
-1. `GET /api/rag/search?query=&topK=`，用户级限流 30 次/分钟，`topK` 限制 1–20。
-2. 查询文本向量化，向量维度必须与配置一致。
-3. 只取当前用户 `index_status=INDEXED` 的未删除笔记，再读出该用户所有 `note_chunk`。
-4. 在 JVM 内逐块计算余弦相似度（跳过向量损坏、维度不一致的块），按分数倒序截取 `topK`。
-5. 返回笔记标题、章节、块内容、相似度分数。
+1. `GET /api/rag/search?query=&topK=`：`query` 长度不得超过 1000 字符（超长在限流前直接返回 400 `PARAM_INVALID`，不消耗配额），`topK` 限制 1–20；用户级限流 30 次/分钟，全局并发信号量 4，占满时直接返回 429 `TOO_MANY_REQUESTS`，名额在 `finally` 中归还。
+2. 先查当前用户未删除且 `index_status=INDEXED` 的笔记（只取 `noteId/title/indexStatus`）；没有已索引笔记时直接返回空结果，不调用 embedding，也不查询分块表。
+3. 存在已索引笔记时才把查询文本向量化（trim 后不能为空），向量维度必须与配置一致。
+4. 分块查询限定在当前用户与已索引笔记的 `note_id IN (...)`，且只 select 打分和组装结果需要的列，不再把该用户全部分块整行载入内存。
+5. 在 JVM 内逐块计算余弦相似度（跳过向量损坏、维度不一致的块），按分数倒序截取 `topK`，返回笔记标题、章节、块内容、相似度分数。
 
-没有向量数据库、没有 ANN 索引，是“全量读取 + 线性扫描”，数据量小的时候够用。
+没有向量数据库、没有 ANN 索引，仍是“按已索引笔记读取分块 + 线性扫描”，数据量小的时候够用；单请求分块数暂无硬上限，随已索引笔记数增长。
 
 ### 6.8 AI 问答
 
@@ -229,11 +229,11 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 
 上传：
 
-1. 校验文件非空、≤20MB、扩展名在白名单（`pdf docx txt md png jpg jpeg webp`），并读取文件头做内容校验（PDF `%PDF-`、DOCX ZIP 头、PNG/JPEG/WebP 魔数、txt/md 不含 NUL）；`Content-Type` 由服务端按扩展名固定，不信任客户端声明。
-2. 校验用户配额：最多 100 个文件、总容量 500MB。
-3. 落盘路径 `uploads/<userId>/<UUID>.<ext>`；根目录取 `toRealPath()`，用户目录和文件名做 `normalize + startsWith` 校验并拒绝符号链接，防止目录穿越。
-4. 用 `Files.copy`（不带 `REPLACE_EXISTING`）以“只新建”方式写文件；写盘或插库失败会清理残留文件。
-5. 成功后写 `file_asset` 元数据（保存服务端固定的 Content-Type），返回文件信息。
+1. 接口先按用户限流 20 次/分钟，超限返回 429 `TOO_MANY_REQUESTS`；随后在事务外校验文件非空、≤20MB、扩展名在白名单（`pdf docx txt md png jpg jpeg webp`），并读取文件头做内容校验（PDF `%PDF-`、DOCX ZIP 头、PNG/JPEG/WebP 魔数、txt/md 不含 NUL）；`Content-Type` 由服务端按扩展名固定，不信任客户端声明。
+2. 落盘路径 `uploads/<userId>/<UUID>.<ext>`；根目录取 `toRealPath()`，用户目录和文件名做 `normalize + startsWith` 校验并拒绝符号链接，防止目录穿越。校验通过后先在事务外把内容拷贝为同目录临时文件 `tmp-<UUID>.<ext>`（只新建，不带 `REPLACE_EXISTING`；临时名不进入元数据，下载/删除不可见）。
+3. 交给 `FileStorageTx.commitUpload` 短事务：锁 `user` 行并校验配额（最多 100 个文件、总容量 500MB）→ 插入 `file_asset` 元数据（保存服务端固定的 Content-Type）→ `Files.move(..., ATOMIC_MOVE)` 改名为最终文件；事务内不做大块 I/O，锁和连接只覆盖短提交窗口。
+4. 配额拒绝、插入失败或改名失败会删除临时与最终文件；并注册 `afterCompletion`，事务未提交（含提交阶段失败、外层事务回滚）时同样清理，避免遗留孤儿文件。
+5. multipart 解析临时目录可用 `spring.servlet.multipart.location` 指定，部署时应指向有容量限制的卷（见 `doc/04-middleware-config.md`）。
 
 下载/删除：
 
@@ -251,8 +251,8 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 | 索引版本校验 | `NoteIndexService` | 处理前、落库前各查一次版本，防止旧任务覆盖新内容 |
 | 事务事件 | `NoteIndexEvent` / `NoteReindexAllEvent` | `@TransactionalEventListener(AFTER_COMMIT)`，避免索引任务读到未提交数据；无事务时 fallback 执行 |
 | 线程池 | `indexExecutor`（2–4 线程，队列 100）、`reindexExecutor`（单线程，队列 1000） | 索引与重建都异步，不阻塞保存请求 |
-| 内存限流 | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口（最多 10000 个 key，惰性清理过期），单实例有效 |
-| 并发信号量 | AI 问答全局最多 2 个并发 | 防止大模型请求把线程池占满 |
+| 内存限流 | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；上传 20 次/分（按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口：按 Action 分区，每个分区最多 10000 个 key（总上限为 Action 种类数 × 10000）；LOGIN / REGISTER 分区满表时 fail-closed，新 key 不淘汰已有窗口而直接拒绝，其余 Action 超限淘汰最久未访问条目；每 60 秒惰性清理过期窗口；单实例有效 |
+| 并发信号量 | AI 问答全局最多 2 个并发、语义检索全局最多 4 个并发 | 防止大模型请求和全量余弦检索把线程池、内存占满 |
 
 事务边界注意点：
 
@@ -337,7 +337,7 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 | 限制 | 影响 | 建议 |
 |---|---|---|
 | 限流、信号量、线程池、索引队列都在 JVM 内 | 多实例部署时限流不共享、索引任务不跨实例 | 上多实例前把限流换 Redis，索引改消息队列 |
-| 检索是全量加载 + 线性余弦 | 笔记/分块多时查询变慢、内存占用上升 | 引入向量库或先按笔记粗筛 |
+| 检索按已索引笔记加载分块 + 线性余弦（无单请求分块硬上限） | 笔记/分块多时查询变慢、内存占用上升 | 引入向量库或给单请求分块数加硬上限 |
 | 笔记搜索 `LIKE '%关键词%'` | 无法使用索引，大表慢 | 数据量大后换全文索引/搜索引擎 |
 | 文件夹、标签只有创建和列表 | 不能改名、删除、移动；删除笔记后文件夹残留 | 按需补接口，补的时候注意外键和归属校验 |
 | 笔记删除不可恢复，`note_link` 不物理清理 | 无回收站；链接表会留下历史行（读取时已过滤） | 需要时加回收站和清理任务 |
