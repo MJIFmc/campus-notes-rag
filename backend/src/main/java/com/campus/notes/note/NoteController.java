@@ -4,7 +4,7 @@
  * 代码逻辑：
  * 1. 类级 @RequestMapping("/api/notes") 定义统一前缀，各方法用 @AuthenticationPrincipal 注入 AuthUser。
  * 2. currentUserId 统一做登录校验，AuthUser 为空时抛 BusinessException(UNAUTHORIZED)，实现用户隔离。
- * 3. create 用 @Valid 校验请求体并以 201 Created 返回；update 携带 version 交给 Service 做乐观锁校验。
+ * 3. create 用 @Valid 校验请求体，先按用户做 NOTE_CREATE 限流（每分钟 60 次，超限 429），再以 201 Created 返回；update 携带 version 交给 Service 做乐观锁校验。
  * 4. delete 在入口处先校验 version >= 1，非法时直接返回 PARAM_INVALID，避免无效的下游查询。
  * 5. list 把 keyword、folderId、tagId、page、pageSize 原样透传给 NoteService.list 完成过滤与分页。
  */
@@ -27,6 +27,8 @@ import com.campus.notes.auth.AuthUser;
 import com.campus.notes.common.ApiResponse;
 import com.campus.notes.common.BusinessException;
 import com.campus.notes.common.ErrorCode;
+import com.campus.notes.common.RateLimitService;
+import com.campus.notes.common.RateLimitService.Action;
 import com.campus.notes.note.dto.CreateNoteRequest;
 import com.campus.notes.note.dto.NoteDeleteResponse;
 import com.campus.notes.note.dto.NoteDetailResponse;
@@ -41,9 +43,11 @@ import jakarta.validation.Valid;
 public class NoteController {
 
     private final NoteService noteService;
+    private final RateLimitService rateLimitService;
 
-    public NoteController(NoteService noteService) {
+    public NoteController(NoteService noteService, RateLimitService rateLimitService) {
         this.noteService = noteService;
+        this.rateLimitService = rateLimitService;
     }
 
     @GetMapping
@@ -62,7 +66,11 @@ public class NoteController {
     public ResponseEntity<ApiResponse<NoteSaveResponse>> create(
             @AuthenticationPrincipal AuthUser authUser,
             @Valid @RequestBody CreateNoteRequest request) {
-        NoteSaveResponse note = noteService.create(currentUserId(authUser), request);
+        Long userId = currentUserId(authUser);
+        if (!rateLimitService.tryAcquire(userId, Action.NOTE_CREATE)) {
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "创建笔记过于频繁，请稍后再试");
+        }
+        NoteSaveResponse note = noteService.create(userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(note));
     }
 

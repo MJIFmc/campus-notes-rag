@@ -208,6 +208,7 @@ class RateLimitServiceTest {
             limiter.tryAcquire(key, Action.LOGIN);
             limiter.tryAcquire(key, Action.REGISTER);
             limiter.tryAcquire(key, Action.FILE_UPLOAD);
+            limiter.tryAcquire(key, Action.NOTE_CREATE);
         }
 
         // 每个分区最多 maxEntries 条，合计最多 Action 数 × maxEntries

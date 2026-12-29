@@ -151,11 +151,12 @@ JWT 密钥在 `JwtService` 构造时校验：非空、不是示例占位值、UT
 
 保存（新建）：
 
-1. 校验标题 1–200 字符、正文 ≤100000 字符、标签 ≤20 个且去重；文件夹和标签必须属于当前用户。
-2. 插入 `note`，初始 `content_version=1`、`index_status=PENDING`、`is_deleted=0`。
-3. 重建该笔记的出链（先删旧链接，再按正文 `[[...]]` 解析并插入）。
-4. 事务内发布 `NoteIndexEvent`，事务提交后异步建索引。
-5. 返回 `{noteId, version, indexStatus, linkWarnings}`；断链、重名链接只作为警告返回，不影响保存。
+1. 先按用户做 `NOTE_CREATE` 限流（每分钟 60 次，超限返回 429 `TOO_MANY_REQUESTS`，提示“创建笔记过于频繁，请稍后再试”）。
+2. 校验标题 1–200 字符、正文 ≤100000 字符、标签 ≤20 个且去重；文件夹和标签必须属于当前用户。
+3. 插入 `note`，初始 `content_version=1`、`index_status=PENDING`、`is_deleted=0`。
+4. 重建该笔记的出链（先删旧链接，再按正文 `[[...]]` 解析并插入）。
+5. 事务内发布 `NoteIndexEvent`，事务提交后投递到索引线程池异步建索引。
+6. 返回 `{noteId, version, indexStatus, linkWarnings}`；断链、重名链接只作为警告返回，不影响保存。
 
 更新：
 
@@ -190,16 +191,19 @@ JWT 密钥在 `JwtService` 构造时校验：非空、不是示例占位值、UT
   └─ publish NoteIndexEvent(userId, noteId, version)
        │ 事务提交后
        ▼
-NoteIndexListener.onNoteIndex  @Async("indexExecutor")
-  └─ NoteIndexService.indexNote
+NoteIndexListener.onNoteIndex（无 @Async，事务提交后手动入队 indexExecutor）
+  ├─ 入队成功 → NoteIndexService.indexNote
        1. 按 userId+noteId+版本+未删除查笔记，置 PROCESSING（带版本条件，抢不到就放弃）
        2. MarkdownChunker 切块（按标题分组，单块 ≤900 字符，超长段落 800/80 重叠，最多 200 块）
        3. OllamaEmbeddingClient 批量向量化（每批 8 条，标题 + 正文一起编码）
        4. 校验条数、维度（2560）、数值有限，序列化成 JSON 字符串
        5. 再确认版本未变，事务内“先删旧分块再插新分块”（NoteChunkStore.replace）
        6. 成功置 INDEXED；任一步失败置 FAILED 并记 error 日志
+  └─ 队列满被拒绝（非停机）→ markIndexFailed 按版本号置 FAILED；停机中保持 PENDING 留给下次启动
 ```
 
+- `indexExecutor` 有界队列容量 1000，拒绝策略为默认 `AbortPolicy`；`NoteIndexListener` 自己提交任务并在拒绝时显式写 `FAILED`（带版本保护，不影响更新后的新版本），异常不传播到请求线程。
+- 启动补扫：`NoteIndexRecovery` 监听 `ApplicationReadyEvent`，把未删除且状态为 `PENDING` / `PROCESSING` 的笔记重新入队；遇到队列饱和即停止，剩余保持原状态等待下次启动。
 - 状态机：`PENDING → PROCESSING → INDEXED`，失败进入 `FAILED`；重建索引会把该用户所有未删除笔记重置为 `PENDING`。
 - 全量重建走单独的 `reindexExecutor`（单线程），避免多个用户同时重建打爆 Ollama。
 - 索引任务里所有状态更新都带 `content_version` 条件，避免旧版本任务覆盖新版本结果。
@@ -250,8 +254,8 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 | 乐观锁 | 笔记更新、删除、索引状态更新 | `content_version` 作为版本号，条件更新，影响行数为 0 视为冲突 |
 | 索引版本校验 | `NoteIndexService` | 处理前、落库前各查一次版本，防止旧任务覆盖新内容 |
 | 事务事件 | `NoteIndexEvent` / `NoteReindexAllEvent` | `@TransactionalEventListener(AFTER_COMMIT)`，避免索引任务读到未提交数据；无事务时 fallback 执行 |
-| 线程池 | `indexExecutor`（2–4 线程，队列 100）、`reindexExecutor`（单线程，队列 1000） | 索引与重建都异步，不阻塞保存请求 |
-| 内存限流 | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；上传 20 次/分（按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口：按 Action 分区，每个分区最多 10000 个 key（总上限为 Action 种类数 × 10000）；LOGIN / REGISTER 分区满表时 fail-closed，新 key 不淘汰已有窗口而直接拒绝，其余 Action 超限淘汰最久未访问条目；每 60 秒惰性清理过期窗口；单实例有效 |
+| 线程池 | `indexExecutor`（2–4 线程，队列 1000）、`reindexExecutor`（单线程，队列 1000） | 索引与重建都异步，不阻塞保存请求；`indexExecutor` 队列满时当篇标记 `FAILED`（版本保护），启动补扫 `PENDING`/`PROCESSING` 笔记 |
+| 内存限流 | 创建笔记 60 次/分、AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口：按 Action 分区，每个分区最多 10000 个 key（总上限为 Action 种类数 × 10000）；LOGIN / REGISTER 分区满表时 fail-closed，新 key 不淘汰已有窗口而直接拒绝，其余 Action 超限淘汰最久未访问条目；每 60 秒惰性清理过期窗口；单实例有效 |
 | 并发信号量 | AI 问答全局最多 2 个并发、语义检索全局最多 4 个并发 | 防止大模型请求和全量余弦检索把线程池、内存占满 |
 
 事务边界注意点：
@@ -347,4 +351,4 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 | 无 Swagger | 接口文档靠 `doc/02-api-and-error.md` 手工维护 | 需要时引入 springdoc，并保持文档同步 |
 | AI 无流式输出 | 长回答等待久，受 120 秒超时限制 | 需要时改 SSE/流式接口 |
 | JWT 无刷新、无服务端登出 | token 到期需重新登录；改密钥后全部失效 | 需要时加 refresh token 和失效名单 |
-| 索引任务队列满会拒绝 | 极端情况下保存后索引任务丢失，笔记停在 `PENDING` | 调大队列或提供手动重建入口（已有 `/api/rag/reindex`） |
+| 索引队列容量有限（1000） | 极端突发时队列满会拒绝新任务并把当篇笔记标记 `FAILED`；停机期间队列中的任务丢失，需依赖启动补扫或手动重建 | 按需调大队列或提供手动重建入口（已有 `/api/rag/reindex`） |
