@@ -18,7 +18,7 @@
 因此有两个直接后果：
 
 - **没有缓存层**：所有查询都直接打 MySQL，笔记列表、图谱、检索都是实时查询。
-- **异步靠 JVM 内存**：索引任务用 Spring 事件 + 线程池，进程重启后队列里的任务丢失（已提交的笔记会停在 `PENDING`，用 `/api/rag/reindex` 补）。
+- **异步靠 JVM 内存**：索引任务用 Spring 事件 + 线程池（`indexExecutor` 有界队列 1000），进程重启后队列里未执行的任务会丢失，但启动时 `NoteIndexRecovery` 会补扫 `PENDING` / `PROCESSING` 的笔记重新入队；队列满时由 `NoteIndexListener` 显式按版本号标记 `FAILED`（也可用 `/api/rag/reindex` 补）。
 
 ## 2. 配置加载机制
 
@@ -357,14 +357,14 @@ GLM_API_KEY=...
 
 | 组件 | 参数 | 行为 |
 |---|---|---|
-| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，按 Action 分区，每个分区一张访问顺序 `LinkedHashMap`、上限 10000 个 key，总上限为 Action 种类数 × 10000；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed，不淘汰已有窗口，新 key 直接按限流处理；其余 Action 超限淘汰最久未访问条目（LRU）；每 60 秒惰性清理过期窗口；重启清零；多实例各自计数 |
+| `RateLimitService` | 创建笔记 60 次/分、AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，按 Action 分区，每个分区一张访问顺序 `LinkedHashMap`、上限 10000 个 key，总上限为 Action 种类数 × 10000；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed，不淘汰已有窗口，新 key 直接按限流处理；其余 Action 超限淘汰最久未访问条目（LRU）；每 60 秒惰性清理过期窗口；重启清零；多实例各自计数 |
 | `ClientIpResolver` | 对端为受信代理时取 X-Forwarded-For 最右侧非受信条目（无 XFF 时用 X-Real-IP），否则用对端地址 | 认证限流按 IP 计数的来源解析；受信范围由 `app.trusted-proxies` 决定，未配置时伪造代理头无效 |
 | `CaptchaService` | 4 位数字+大写验证码，5 分钟有效、一次性 | EasyCaptcha 生成，答案存内存 `ConcurrentHashMap`，惰性清理过期并设容量上限 |
 | AI 并发信号量 | 全局 2 | 每个实例最多 2 个 AI 请求同时进行，超了立即 429 |
 | 检索并发信号量 | 全局 4 | 每个实例最多 4 个语义检索请求同时进行，占满立即 429，请求结束归还名额 |
-| `indexExecutor` | 核心 2、最大 4、队列 100、线程名 `note-index-` | 单篇笔记的索引任务；队列满时提交会失败 |
+| `indexExecutor` | 核心 2、最大 4、队列 1000、线程名 `note-index-` | 单篇笔记的索引任务；队列满被拒绝时 `NoteIndexListener` 按版本号把笔记标记 `FAILED`（停机中保持 `PENDING` 留给下次启动） |
 | `reindexExecutor` | 单线程、队列 1000、线程名 `note-reindex-` | 全量重建串行执行，避免多用户同时打爆 Ollama |
-| Spring 事件 | `NoteIndexEvent`、`NoteReindexAllEvent` | 事务提交后异步触发；进程重启，队列里未执行的任务丢失 |
+| Spring 事件 | `NoteIndexEvent`、`NoteReindexAllEvent` | 事务提交后触发；`NoteIndexEvent` 由 `NoteIndexListener` 手动提交到 `indexExecutor`（不再用 `@Async`）；启动时 `NoteIndexRecovery` 补扫 `PENDING` / `PROCESSING` 笔记重新入队，队列饱和时停止并保留剩余状态 |
 
 排障要点：
 
@@ -372,7 +372,7 @@ GLM_API_KEY=...
 - 验证码一直报 CAPTCHA_INVALID：确认前端在每次失败后刷新了验证码（旧 captchaId 必然已作废）；确认请求体带了 captchaId/captchaCode。
 
 - 日志里看到 `note-index-1`、`note-reindex-1` 线程名，说明是异步索引线程，不是请求线程。
-- 笔记一直 `PENDING`：看索引线程是否报错、Ollama 是否可用、队列是否被拒；处理完用 `/api/rag/reindex` 补。
+- 笔记一直 `PENDING`：看索引线程是否报错、Ollama 是否可用；重启后启动补扫会自动重新入队 `PENDING` / `PROCESSING` 笔记，队列满时笔记会被标记 `FAILED`，处理后用 `/api/rag/reindex` 补。
 - 多实例部署前必须处理：限流换 Redis、索引任务换 MQ 或加分布式锁，否则行为不可预期。
 
 ## 11. 时区与编码

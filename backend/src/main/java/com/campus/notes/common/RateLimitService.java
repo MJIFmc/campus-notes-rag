@@ -1,11 +1,11 @@
 /**
- * 文件作用：基于内存的固定窗口计数器，按「维度 + 操作类型」限制调用频率，覆盖 AI 对话、RAG 检索、
- * 重建索引与认证链路（登录/注册/验证码），并限制容器大小、清理过期窗口，避免无界内存增长。
+ * 文件作用：基于内存的固定窗口计数器，按「维度 + 操作类型」限制调用频率，覆盖笔记创建、AI 对话、RAG 检索、
+ * 重建索引、文件上传与认证链路（登录/注册/验证码），并限制容器大小、清理过期窗口，避免无界内存增长。
  * 所属层次：基础设施（统一响应/异常处理/请求追踪/限流）
  * 代码逻辑：
- * 1. 内部枚举 Action 定义各操作阈值与窗口：AI_CHAT 每分钟 10 次、RAG_SEARCH 每分钟 30 次、
- *    RAG_REINDEX 每 5 分钟 1 次、LOGIN 每分钟 10 次、REGISTER 每小时 10 次、CAPTCHA 每分钟 30 次、
- *    FILE_UPLOAD 每分钟 20 次。
+ * 1. 内部枚举 Action 定义各操作阈值与窗口：NOTE_CREATE 每分钟 60 次、AI_CHAT 每分钟 10 次、
+ *    RAG_SEARCH 每分钟 30 次、RAG_REINDEX 每 5 分钟 1 次、LOGIN 每分钟 10 次、REGISTER 每小时 10 次、
+ *    CAPTCHA 每分钟 30 次、FILE_UPLOAD 每分钟 20 次。
  * 2. tryAcquire 以 key 在对应 Action 分区内计数：String 重载支持任意维度（用户名/IP），
  *    Long 重载委托给 String 版本，既有 AI/RAG 按 userId 计数的调用保持不变；isLimited 只查询当前
  *    是否已达上限、不推进计数，供“先验验证码、仅失败计入凭据次数”的登录流程使用。
@@ -37,6 +37,7 @@ import org.springframework.stereotype.Service;
 public class RateLimitService {
 
     public enum Action {
+        NOTE_CREATE(60, Duration.ofMinutes(1)),
         AI_CHAT(10, Duration.ofMinutes(1)),
         RAG_SEARCH(30, Duration.ofMinutes(1)),
         RAG_REINDEX(1, Duration.ofMinutes(5)),
