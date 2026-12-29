@@ -749,6 +749,9 @@ curl -s -X POST http://localhost:8080/api/files \
 | 扩展名白名单 | `pdf`、`docx`、`txt`、`md`、`png`、`jpg`、`jpeg`、`webp` |
 | 每用户文件数 | 100 个（`FILE_MAX_FILE_COUNT`） |
 | 每用户总容量 | 500MB（`FILE_MAX_TOTAL_BYTES`，524288000 字节） |
+| 上传频率 | 20 次/分钟（每用户），超限 429 `TOO_MANY_REQUESTS` |
+
+上传流程：内容校验在事务外完成，先临时落盘为 `tmp-<storedName>`，再由短事务完成「锁用户行 → 配额校验 → 写元数据 → `ATOMIC_MOVE` 改名为最终文件」；事务未提交（含提交失败或外层回滚）时会清理临时与最终文件，不遗留孤儿文件。`spring.servlet.multipart.location` 应指向有容量限制的卷（multipart 解析在进入 Controller 前就会落盘）。
 
 成功（HTTP 201）返回文件元数据，结构同列表项。
 
@@ -800,7 +803,7 @@ curl -s -X POST http://localhost:8080/api/files \
 | `VERSION_CONFLICT` | 409 | 版本冲突 | 更新/删除笔记时版本号不是最新 | 重新拉详情取最新 `version` 再提交 |
 | `CONFLICT` | 409 | 冲突 | 409 状态的通用兜底（`/error` 或 `ResponseStatusException` 映射） | 看日志 |
 | `PAYLOAD_TOO_LARGE` | 413 | 请求体过大 | 上传文件超过 Spring multipart 上限 | 减小文件到 20MB 以内；前端已提前校验 |
-| `TOO_MANY_REQUESTS` | 429 | 请求过于频繁，请稍后重试 | 登录失败凭据超限、注册超限、验证码获取超限、AI 问答 >10 次/分、检索 >30 次/分、重建索引 5 分钟内重复、AI 并发占满 | 等窗口过去；检查是否前端循环调用 |
+| `TOO_MANY_REQUESTS` | 429 | 请求过于频繁，请稍后重试 | 登录失败凭据超限、注册超限、验证码获取超限、AI 问答 >10 次/分、检索 >30 次/分、重建索引 5 分钟内重复、上传 >20 次/分、AI 并发占满 | 等窗口过去；检查是否前端循环调用 |
 | `INTERNAL_ERROR` | 500 | 服务器内部错误 | 未预期异常、Ollama 不可用、AI 服务失败/未配 Key、文件磁盘错误 | 拿 `X-Request-Id` 查服务端日志 |
 
 补充说明：
@@ -820,7 +823,8 @@ curl -s -X POST http://localhost:8080/api/files \
 | 语义检索 | 30 次/分钟 | 每用户 | 429“检索请求过于频繁，请稍后再试” |
 | 重建索引 | 1 次/5 分钟 | 每用户 | 429“重建索引过于频繁，请 5 分钟后再试” |
 | AI 并发 | 2 个同时进行 | 每实例全局 | 429“AI 服务当前繁忙，请稍后再试” |
-| 文件 | 100 个 / 500MB | 每用户；上传在事务内先对 `user` 行加 `FOR UPDATE` 再计数，同一用户的并发上传串行校验，不会同时越过上限 | 400 `PARAM_INVALID` |
+| 上传文件 | 20 次/分钟 | 每用户 | 429“上传过于频繁，请稍后再试” |
+| 文件 | 100 个 / 500MB | 每用户；上传在短事务内先对 `user` 行加 `FOR UPDATE` 再计数，同一用户的并发上传串行校验，不会同时越过上限；大文件校验与临时落盘在事务外完成 | 400 `PARAM_INVALID` |
 | 笔记标签 | 20 个 | 每篇笔记 | 400 `PARAM_INVALID` |
 
 限流是内存固定窗口计数，**只在单实例内有效**，重启后清零；多实例部署时会各自计数。计数容器按 Action 分区，每个分区最多保留 10000 个窗口 key（总上限为 Action 种类数 × 10000）；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed：不淘汰已有窗口，新 key 直接按超限处理，其余 Action 超出上限时淘汰最久未使用的条目；每 60 秒惰性清理过期窗口；验证码校验不通过不会写入登录限流计数。
