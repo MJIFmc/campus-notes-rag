@@ -3,15 +3,22 @@
  * 所属层次：业务层（Service）
  * 代码逻辑：
  * 1. list 按 userId 过滤并按 sortOrder 升序（同值按 fileId 倒序）查询，转成 FileResponse 列表返回，保证用户只能看到自己的文件；reorder 校验 ID 集合完整且都属于当前用户后持久化新顺序。
- * 2. upload 依次校验空文件、单文件大小、扩展名白名单（大小写归一），再用 UUID 生成 storedName；随后 enforceUserQuota 校验文件数与总容量，Files.copy 不带 REPLACE_EXISTING 以“仅新建”方式落盘防止跟随符号链接，落盘或 insert 失败时 cleanupFailedUpload 清理残留文件。
+ * 2. upload 不再在大事务内做磁盘 I/O：先在事务外依次校验空文件、单文件大小、扩展名白名单（大小写归一）
+ *    与文件内容魔数（只从 multipart 流读一次嗅探字节，拷贝时复用），再用 UUID 生成 storedName、创建用户目录，
+ *    并把上传内容拷贝为同目录下的临时文件（tmp- 前缀，元数据从不引用该名字，下载/删除永远不可见）；
+ *    随后交给 FileStorageTx.commitUpload 在短事务内完成“锁用户行 → 配额校验 → 插入元数据 → 原子改名”，
+ *    事务内不再有 multipart 流读取与大块拷贝，任意失败路径都会删除临时文件（见 #62）。
  * 3. download/delete 均先经 requireOwnedFile 以 fileId+userId 双条件查询，不存在即抛 RESOURCE_NOT_FOUND，实现越权访问与用户隔离；删除时在事务内先删元数据，提交成功后再物理删除磁盘文件，物理删除失败只记录告警（重试幂等），避免数据库失败导致文件已丢失。
  * 4. 所有路径都经 storageRoot/userDirectory/storedPath/realTarget 做 toAbsolutePath+normalize+startsWith 校验并拒绝符号链接，防止目录穿越逃逸上传根目录。
- * 5. 磁盘 IOException 统一包装为 BusinessException(INTERNAL_ERROR) 抛出，并在清理失败时用 addSuppressed 保留原始异常链，避免静默降级。
+ * 5. upload/baseName 在落盘前校验原始文件名长度不超过 255（original_name 列上限），超长按 PARAM_INVALID 拒绝。
+ * 6. 磁盘 IOException 统一包装为 BusinessException(INTERNAL_ERROR) 抛出，并在清理失败时用 addSuppressed 保留原始异常链，避免静默降级。
  */
 package com.campus.notes.file;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -51,6 +58,8 @@ public class FileStorageService {
     private static final Logger log = LoggerFactory.getLogger(FileStorageService.class);
     private static final String DEFAULT_CONTENT_TYPE = "application/octet-stream";
     private static final int SNIFF_BYTES = 8192;
+    private static final String TEMP_PREFIX = "tmp-";
+    private static final int MAX_ORIGINAL_NAME_LENGTH = 255;
     private static final Map<String, String> FIXED_CONTENT_TYPES = Map.of(
             "pdf", "application/pdf",
             "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -63,10 +72,13 @@ public class FileStorageService {
 
     private final FileAssetMapper fileAssetMapper;
     private final FileStorageProperties properties;
+    private final FileStorageTx fileStorageTx;
 
-    public FileStorageService(FileAssetMapper fileAssetMapper, FileStorageProperties properties) {
+    public FileStorageService(FileAssetMapper fileAssetMapper, FileStorageProperties properties,
+            FileStorageTx fileStorageTx) {
         this.fileAssetMapper = fileAssetMapper;
         this.properties = properties;
+        this.fileStorageTx = fileStorageTx;
     }
 
     public List<FileResponse> list(Long userId) {
@@ -83,6 +95,11 @@ public class FileStorageService {
     /**
      * 按前端提交的顺序重排当前用户的全部资料。必须提交完整且不重复的 ID 集合；
      * 任何不属于当前用户、缺失或多余的 ID 都按“列表已变化”拒绝，避免越权重排或只排一部分。
+     *
+     * <p>TODO(#50)：尚未与上传串行化。upload 按“现有最小 sort_order - 1”计算新文件的排序值，
+     * 但在 main 上既不在事务内也不持有任何锁；本方法只锁已存在的 file_asset 行，拦不住并发的 insert。
+     * 两者交错时会出现重复的 sort_order（列表退回按 fileId 倒序）。#50 合入后在此处、
+     * FOR UPDATE 查询之前先调用 fileAssetMapper.lockUser(userId)，与 enforceUserQuota 锁同一行。
      */
     @Transactional
     public List<FileResponse> reorder(Long userId, List<Long> fileIds) {
@@ -141,37 +158,30 @@ public class FileStorageService {
         }
 
         String storedName = UUID.randomUUID() + "." + extension;
+        // 内容校验在事务外、任何数据库写之前完成；嗅探字节只读一次，拷贝时复用。
+        byte[] header = sniffHeader(file);
+        validateContent(header, extension);
+
         Path uploadRoot = storageRoot();
         Path userDirectory = userDirectory(uploadRoot, userId);
         Path target = storedPath(userDirectory, storedName);
-        List<FileAsset> existing = enforceUserQuota(userId, file.getSize());
-        validateContent(file, extension);
+        Path temp = storedPath(userDirectory, TEMP_PREFIX + storedName);
         try (InputStream input = file.getInputStream()) {
+            // 跳过已用于嗅探的头字节（multipart 流从 0 开始），避免小文件内容被拼接重复。
+            input.readNBytes(header.length);
+            InputStream combined = new SequenceInputStream(
+                    new ByteArrayInputStream(header), input);
             // Without REPLACE_EXISTING this is a create-new copy and will not follow an
             // existing target, including a symbolic link.
-            Files.copy(input, target);
+            Files.copy(combined, temp);
         } catch (FileAlreadyExistsException e) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件保存失败");
         } catch (IOException e) {
-            cleanupFailedUpload(target, e);
+            cleanupFailedUpload(temp, e);
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件保存失败");
         }
-
-        FileAsset asset = new FileAsset();
-        asset.setUserId(userId);
-        asset.setOriginalName(originalName);
-        asset.setStoredName(storedName);
-        asset.setContentType(fixedContentType(extension));
-        asset.setSizeBytes(file.getSize());
-        asset.setSortOrder(nextSortOrder(existing));
-        asset.setCreatedAt(LocalDateTime.now());
-        try {
-            fileAssetMapper.insert(asset);
-        } catch (RuntimeException e) {
-            cleanupFailedUpload(target, e);
-            throw e;
-        }
-        return toResponse(asset);
+        return fileStorageTx.commitUpload(userId, new FileStorageTx.PreparedUpload(
+                originalName, storedName, fixedContentType(extension), file.getSize(), temp, target));
     }
 
     public FileDownload download(Long userId, Long fileId) {
@@ -234,46 +244,6 @@ public class FileStorageService {
             // 元数据已在事务中删除；文件留着最多成为孤儿文件，后续可通过日志重试清理，不能回滚已提交的删除。
             log.warn("Failed to delete physical file after metadata deletion, path={}", path, e);
         }
-    }
-
-    private List<FileAsset> enforceUserQuota(Long userId, long newSizeBytes) {
-        List<FileAsset> assets = fileAssetMapper.selectList(
-                Wrappers.<FileAsset>lambdaQuery().eq(FileAsset::getUserId, userId));
-        if (assets == null) {
-            return List.of();
-        }
-        if (assets.size() >= properties.getMaxFileCount()) {
-            throw new BusinessException(ErrorCode.PARAM_INVALID,
-                    "文件数量已达上限（最多 " + properties.getMaxFileCount() + " 个）");
-        }
-        long totalBytes = 0;
-        for (FileAsset asset : assets) {
-            if (asset != null && asset.getSizeBytes() != null) {
-                totalBytes += asset.getSizeBytes();
-            }
-        }
-        if (newSizeBytes > properties.getMaxTotalBytes() - totalBytes) {
-            throw new BusinessException(ErrorCode.PARAM_INVALID,
-                    "存储空间已达上限（最多 " + properties.getMaxTotalBytes() + " 字节）");
-        }
-        return assets;
-    }
-
-    /**
-     * 新上传的资料排在当前列表最前面：取现有最小 sort_order 再减一。
-     * 删除后允许留下空洞，不需要重排既有记录。
-     */
-    static int nextSortOrder(List<FileAsset> existing) {
-        if (existing == null || existing.isEmpty()) {
-            return 0;
-        }
-        int minimum = existing.stream()
-                .map(FileAsset::getSortOrder)
-                .filter(Objects::nonNull)
-                .mapToInt(Integer::intValue)
-                .min()
-                .orElse(0);
-        return minimum - 1;
     }
 
     private FileAsset requireOwnedFile(Long userId, Long fileId) {
@@ -361,6 +331,10 @@ public class FileStorageService {
         if (baseName.isBlank()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "文件名不能为空");
         }
+        // file_asset.original_name 为 VARCHAR(255)，按字符数（与 MySQL utf8mb4 语义一致）在落盘前拦截。
+        if (baseName.length() > MAX_ORIGINAL_NAME_LENGTH) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "文件名过长");
+        }
         return baseName;
     }
 
@@ -372,13 +346,15 @@ public class FileStorageService {
         return fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
     }
 
-    private static void validateContent(MultipartFile file, String extension) {
-        byte[] header;
+    private static byte[] sniffHeader(MultipartFile file) {
         try (InputStream input = file.getInputStream()) {
-            header = input.readNBytes(SNIFF_BYTES);
+            return input.readNBytes(SNIFF_BYTES);
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
         }
+    }
+
+    private static void validateContent(byte[] header, String extension) {
         boolean valid = switch (extension) {
             case "pdf" -> matchesAt(header, 0, "%PDF-".getBytes(StandardCharsets.US_ASCII));
             case "docx" -> matchesAt(header, 0, new byte[] {0x50, 0x4b, 0x03, 0x04});
@@ -421,7 +397,7 @@ public class FileStorageService {
         return FIXED_CONTENT_TYPES.getOrDefault(extension, DEFAULT_CONTENT_TYPE);
     }
 
-    private static FileResponse toResponse(FileAsset asset) {
+    static FileResponse toResponse(FileAsset asset) {
         return new FileResponse(
                 asset.getFileId(),
                 asset.getOriginalName(),

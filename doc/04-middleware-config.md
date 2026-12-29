@@ -18,7 +18,7 @@
 因此有两个直接后果：
 
 - **没有缓存层**：所有查询都直接打 MySQL，笔记列表、图谱、检索都是实时查询。
-- **异步靠 JVM 内存**：索引任务用 Spring 事件 + 线程池，进程重启后队列里的任务丢失（已提交的笔记会停在 `PENDING`，用 `/api/rag/reindex` 补）。
+- **异步靠 JVM 内存**：索引任务用 Spring 事件 + 线程池（`indexExecutor` 有界队列 1000），进程重启后队列里未执行的任务会丢失，但启动时 `NoteIndexRecovery` 会补扫 `PENDING` / `PROCESSING` 的笔记重新入队；队列满时由 `NoteIndexListener` 显式按版本号标记 `FAILED`（也可用 `/api/rag/reindex` 补）。
 
 ## 2. 配置加载机制
 
@@ -68,8 +68,10 @@ jwt:
 | `server.port` | `8080` | `SERVER_PORT` | 后端端口 |
 | `spring.servlet.multipart.max-file-size` | `20MB` | — | 单文件上限，和 `file.max-size-bytes` 保持一致 |
 | `spring.servlet.multipart.max-request-size` | `25MB` | — | 整个 multipart 请求上限，留了表单开销余量 |
+| `spring.servlet.multipart.location` | 未设置（容器临时目录） | `SPRING_SERVLET_MULTIPART_LOCATION`（可选） | multipart 解析落盘的临时目录；请求进入 Controller 前就会完整写入，应指向有容量限制的卷，避免大文件耗尽系统盘 |
 | `spring.config.import` | `.env`、`../.env` | — | 见第 2 节 |
 | `app.cors.allowed-origins` | `http://localhost:5173` | `CORS_ALLOWED_ORIGINS` | CORS 白名单，多个用逗号分隔 |
+| `app.trusted-proxies` | 空 | `TRUSTED_PROXIES` | 受信反向代理（IP/CIDR，逗号分隔），只有对端命中时才采信 `X-Forwarded-For` / `X-Real-IP` |
 
 ### 3.2 数据源
 
@@ -94,7 +96,7 @@ jwt:
 | `file.max-total-bytes` | `524288000`（500MB） | `FILE_MAX_TOTAL_BYTES` | 每用户总容量上限 |
 | `file.allowed-extensions` | `pdf,docx,txt,md,png,jpg,jpeg,webp` | — | 扩展名白名单 |
 
-`file.max-size-bytes` 没有环境变量覆盖，改它要改 `application.yml`；`spring.servlet.multipart.max-file-size` 也要同步改，否则请求在校验之前就被 Spring 拒绝。
+`file.max-size-bytes` 没有环境变量覆盖，改它要改 `application.yml`；`spring.servlet.multipart.max-file-size` 也要同步改，否则请求在校验之前就被 Spring 拒绝。`spring.servlet.multipart.location` 在进入限流/配额校验之前生效，生产部署应显式指向有容量限制的卷（或 tmpfs），不要放任使用系统盘。
 
 ### 3.4 向量化（Ollama）
 
@@ -137,7 +139,7 @@ Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 
 不会把两个厂商的 Key 同时发出去。
 
-**在线配置优先级**：管理员在设置页保存的 `ai_setting` 单行覆盖（provider/baseUrl/model/加密 Key）优先于环境变量；没有在线覆盖行时使用上表环境变量与默认值。在线覆盖存在但未保存在线 Key（或密文因加密密钥更换无法解密）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源（协议+主机+生效端口）时才回退 `effectiveApiKey()`，否则视为未配置，防止环境变量 Key 被发往其它主机。修改在线 `baseUrl` 的来源时必须同时提交新的 `apiKey` 或 `clearApiKey`。在线 `baseUrl` 仅允许公网 HTTPS（拒绝 localhost/私网/链路本地/元数据地址及解析到这些地址的域名）；本地或内网模型服务请保持用 `AI_BASE_URL` 环境变量配置。`GET/PATCH/DELETE /api/ai/settings` 只返回固定掩码与 Key 来源，不返回 Key。在线 Key 用 AES-256-GCM 加密，密钥来自 `AI_SETTINGS_ENCRYPTION_KEY`（未配置时回退 `JWT_SECRET`）；生产建议单独设置并妥善备份，更换后需要在设置页重新填写 Key。
+**在线配置优先级**：管理员在设置页保存的 `ai_setting` 单行覆盖（provider/baseUrl/model/加密 Key）优先于环境变量；没有在线覆盖行时使用上表环境变量与默认值。在线覆盖存在但未保存在线 Key（或密文因加密密钥更换无法解密）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源（协议+主机+生效端口）时才回退 `effectiveApiKey()`，否则视为未配置，防止环境变量 Key 被发往其它主机。修改在线 `baseUrl` 的来源时必须同时提交新的 `apiKey` 或 `clearApiKey`。在线 `baseUrl` 仅允许公网 HTTPS（拒绝 localhost/私网/链路本地/元数据地址及解析到这些地址的域名，也拒绝内嵌 IPv4 的 IPv6 过渡前缀 NAT64 `64:ff9b::/96`/`64:ff9b:1::/48`、6to4 `2002::/16`、Teredo `2001::/32`）；本地或内网模型服务请保持用 `AI_BASE_URL` 环境变量配置。每次请求解析当前配置（`current()`）时都会对在线 `baseUrl` 再复核一次地址策略，失败记录 WARN（含地址、不含 Key）并整体回退环境变量配置（provider/baseUrl/model/Key 均取环境变量/默认值）。`GET/PATCH/DELETE /api/ai/settings` 只返回固定掩码与 Key 来源，不返回 Key；`baseUrl` 仅 `ADMIN` 返回真实值，非管理员恒为空串，前端显示“已配置（地址仅管理员可见）”。在线 Key 用 AES-256-GCM 加密，密钥来自 `AI_SETTINGS_ENCRYPTION_KEY`（未配置时回退 `JWT_SECRET`）；生产建议单独设置并妥善备份，更换后需要在设置页重新填写 Key。
 
 ### 3.6 JWT
 
@@ -162,6 +164,7 @@ Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 | `FILE_MAX_FILE_COUNT` | 否 | `100` | 否 | 每用户文件数 |
 | `FILE_MAX_TOTAL_BYTES` | 否 | `524288000` | 否 | 每用户总容量 |
 | `CORS_ALLOWED_ORIGINS` | 生产必填 | `http://localhost:5173` | 否 | 浏览器访问的地址 |
+| `TRUSTED_PROXIES` | 反向代理部署必填 | 空 | 否 | 受信代理 IP/CIDR，逗号分隔；空表示只按 TCP 对端地址限流 |
 | `AI_PROVIDER` | 否 | `deepseek` | 否 | `deepseek` 或 `glm` |
 | `AI_BASE_URL` | 否 | `https://api.deepseek.com` | 否 | OpenAI 兼容接口根地址 |
 | `AI_MODEL` | 否 | `deepseek-chat` | 否 | 模型名 |
@@ -189,7 +192,7 @@ openssl rand -base64 48
 2. `.env` 已在 `.gitignore`；`.env.example` 和 `deploy/env.production.example` 只留空值或 `change-me` 占位。
 3. 生产环境不同用途的密码必须不同：数据库 root 密码、应用数据库密码、JWT 密钥、AI Key 不要复用。
 4. `deploy/.env` 权限设为 `600`，属主是部署用户。
-5. 日志里不打密钥；`AiSettingsResponse` 只返回 `configured`，接口不反显 Key。
+5. 日志里不打密钥；接口不反显 Key；`AiSettingsResponse` / `RagSettingsResponse` 的 `baseUrl` 仅对 `ADMIN` 返回真实值，非管理员为空串；Ollama 错误响应的 `message` 不包含服务地址，地址只记录在服务端 DEBUG 日志。
 6. 不要把整个项目目录（含 `.env`）打包发给别人、传到网盘或提交到公开仓库。一旦发出去，视为泄露，立刻轮换所有 Key 和密码。
 7. 数据库和后端容器不映射公网端口；生产只对外暴露 80/443。
 8. 依赖漏洞要关注：`npm audit`、`./mvnw dependency:tree`，但不要在没评估的情况下强行升级大版本。
@@ -262,16 +265,18 @@ Windows PowerShell 5.1 里 `curl` 是 `Invoke-WebRequest` 的别名，要写成 
 - `OllamaEmbeddingClient` 调 `POST /api/embed`，每批最多 8 条文本。
 - 连接超时 10 秒，读超时 180 秒（本地 CPU 推理慢，留足时间）。
 - 返回的向量会校验：条数必须和输入一致、维度必须等于 `embedding.dimension`、每个分量必须是有限数。
-- 失败时抛 `BusinessException(INTERNAL_ERROR)`，`message` 会提示“请确认服务地址：http://localhost:11434”。
+- 失败时抛 `BusinessException(INTERNAL_ERROR)`，`message` 为“Ollama embedding 服务暂时不可用，请联系管理员检查向量服务配置”，不再包含服务地址；实际服务地址只记录在服务端 DEBUG 日志（`Ollama embedding request failed against ...`）。
 
 ### 常见问题
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 日志 `Ollama embedding 请求失败` | Ollama 没启动 | `ollama serve` |
+| 响应 500 且日志 `Ollama embedding request failed against ...`（需 DEBUG） | Ollama 没启动或地址不对 | `ollama serve`；需要看请求地址时临时开 `LOGGING_LEVEL_COM_CAMPUS_NOTES=DEBUG` |
+| 日志 `Stored AI base URL failed policy revalidation` | 在线保存的 AI 地址运行时复核失败（如被改成内网/NAT64/6to4/Teredo 或 DNS 解析失败），已整体回退环境配置 | 检查 `ai_setting.base_url` 与 DNS；日志中的地址仅供服务端排查 |
 | 日志 `Ollama 向量维度不匹配：期望 2560，实际 xxx` | 模型和配置维度不一致 | 换回 `qwen3-embedding:4b`，或改 `embedding.dimension` 后重建索引 |
 | 首次建索引很慢 | 纯 CPU 推理 | 等；或配置 GPU |
-| 检索没结果但笔记有内容 | 笔记索引状态不是 `INDEXED` | 看 `/api/rag/settings`，失败就重建 |
+| 检索没结果但笔记有内容 | 笔记索引状态不是 `INDEXED`，或没有已索引笔记（此时直接返回空、不调用 embedding） | 看 `/api/rag/settings`，失败就重建 |
+| 并发检索返回 429 | 单实例已有 4 个检索在跑 | 稍后重试；单请求分块数暂无硬上限，见 01 篇已知限制 |
 | 生产容器里检索 500 | 生产方案没部署 Ollama | 按 `deploy/README.md` 第 10 节补 Ollama 并改 `embedding.base-url` |
 
 ### 换模型
@@ -339,7 +344,8 @@ GLM_API_KEY=...
 - 根目录：`file.upload-dir`，本地默认 `backend/uploads`，容器是 `/app/uploads`（Compose 卷 `uploads`）。
 - 目录结构：`uploads/<userId>/<UUID>.<ext>`，按用户分目录，方便隔离和统计。
 - 元数据在 `file_asset` 表；文件本体不在数据库里。
-- 上传限制：单文件 20MB、用户 100 个/500MB；扩展名白名单；Nginx 限制 25MB。
+- 上传限制：单文件 20MB、用户 100 个/500MB、每用户 20 次/分钟；扩展名白名单；Nginx 限制 25MB。
+- 上传流程：内容校验与临时落盘（`tmp-<storedName>`）在事务外完成，短事务内只做「锁用户行 → 配额校验 → 写元数据 → `ATOMIC_MOVE` 改名」，锁窗口内无大块 I/O；任何失败路径（含事务未提交的 `afterCompletion`）都会删除临时与最终文件。multipart 临时目录由 `spring.servlet.multipart.location` 指定，应放在有容量限制的卷。
 - 安全：根目录 `toRealPath()`，用户目录和文件名 `normalize + startsWith` 校验，拒绝符号链接；`Files.copy` 不带 `REPLACE_EXISTING`，避免跟随已存在的链接；下载前再校验真实路径。
 - 不通过静态资源暴露，必须带 JWT 走 `/api/files/{id}/download`。
 - 备份：`uploads` 卷和数据库要一起备份，否则会出现“有记录没文件”。
@@ -351,21 +357,22 @@ GLM_API_KEY=...
 
 | 组件 | 参数 | 行为 |
 |---|---|---|
-| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，`LinkedHashMap`（access-order）最多 10000 个 key，超限淘汰最久未访问条目；按分钟惰性清理过期窗口；重启清零；多实例各自计数 |
-| `ClientIpResolver` | X-Real-IP → X-Forwarded-For 首跳 → 直连地址 | 认证限流按 IP 计数的来源解析；生产 Nginx 覆盖 X-Real-IP，客户端伪造头无效 |
+| `RateLimitService` | 创建笔记 60 次/分、AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，按 Action 分区，每个分区一张访问顺序 `LinkedHashMap`、上限 10000 个 key，总上限为 Action 种类数 × 10000；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed，不淘汰已有窗口，新 key 直接按限流处理；其余 Action 超限淘汰最久未访问条目（LRU）；每 60 秒惰性清理过期窗口；重启清零；多实例各自计数 |
+| `ClientIpResolver` | 对端为受信代理时取 X-Forwarded-For 最右侧非受信条目（无 XFF 时用 X-Real-IP），否则用对端地址 | 认证限流按 IP 计数的来源解析；受信范围由 `app.trusted-proxies` 决定，未配置时伪造代理头无效 |
 | `CaptchaService` | 4 位数字+大写验证码，5 分钟有效、一次性 | EasyCaptcha 生成，答案存内存 `ConcurrentHashMap`，惰性清理过期并设容量上限 |
 | AI 并发信号量 | 全局 2 | 每个实例最多 2 个 AI 请求同时进行，超了立即 429 |
-| `indexExecutor` | 核心 2、最大 4、队列 100、线程名 `note-index-` | 单篇笔记的索引任务；队列满时提交会失败 |
+| 检索并发信号量 | 全局 4 | 每个实例最多 4 个语义检索请求同时进行，占满立即 429，请求结束归还名额 |
+| `indexExecutor` | 核心 2、最大 4、队列 1000、线程名 `note-index-` | 单篇笔记的索引任务；队列满被拒绝时 `NoteIndexListener` 按版本号把笔记标记 `FAILED`（停机中保持 `PENDING` 留给下次启动） |
 | `reindexExecutor` | 单线程、队列 1000、线程名 `note-reindex-` | 全量重建串行执行，避免多用户同时打爆 Ollama |
-| Spring 事件 | `NoteIndexEvent`、`NoteReindexAllEvent` | 事务提交后异步触发；进程重启，队列里未执行的任务丢失 |
+| Spring 事件 | `NoteIndexEvent`、`NoteReindexAllEvent` | 事务提交后触发；`NoteIndexEvent` 由 `NoteIndexListener` 手动提交到 `indexExecutor`（不再用 `@Async`）；启动时 `NoteIndexRecovery` 补扫 `PENDING` / `PROCESSING` 笔记重新入队，队列饱和时停止并保留剩余状态 |
 
 排障要点：
 
-- 登录/注册/验证码返回 429：先确认是否真实高频调用；登录仅统计验证码通过后的账号/密码失败（IP 与 IP+归一化用户名两层），无效验证码不会消耗配额；按 IP 限流只锁该来源，重启进程会清零。
+- 登录/注册/验证码返回 429：先确认是否真实高频调用；登录仅统计验证码通过后的账号/密码失败（IP 与 IP+归一化用户名两层），无效验证码不会消耗配额；按 IP 限流只锁该来源，重启进程会清零。若 `LOGIN` / `REGISTER` 分区已被大量唯一 key 填满，新 key 会因 fail-closed 直接被拒绝，直到过期窗口被清理。
 - 验证码一直报 CAPTCHA_INVALID：确认前端在每次失败后刷新了验证码（旧 captchaId 必然已作废）；确认请求体带了 captchaId/captchaCode。
 
 - 日志里看到 `note-index-1`、`note-reindex-1` 线程名，说明是异步索引线程，不是请求线程。
-- 笔记一直 `PENDING`：看索引线程是否报错、Ollama 是否可用、队列是否被拒；处理完用 `/api/rag/reindex` 补。
+- 笔记一直 `PENDING`：看索引线程是否报错、Ollama 是否可用；重启后启动补扫会自动重新入队 `PENDING` / `PROCESSING` 笔记，队列满时笔记会被标记 `FAILED`，处理后用 `/api/rag/reindex` 补。
 - 多实例部署前必须处理：限流换 Redis、索引任务换 MQ 或加分布式锁，否则行为不可预期。
 
 ## 11. 时区与编码
