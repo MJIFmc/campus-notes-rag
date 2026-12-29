@@ -363,7 +363,7 @@ Flyway 没有自动 down 脚本，数据库回滚只有两条路：
 | 检索全部 500 | Ollama 没起或地址不通（生产方案本来就没 Ollama；响应 `message` 不再含服务地址） | 本机启动 Ollama；需要看实际地址时临时开 DEBUG 日志（`Ollama embedding request failed against ...`）；生产按需补服务 |
 | 上传返回 413 | 文件超过 Nginx 的 25MB | 调大 `nginx.conf` 的 `client_max_body_size`，并同步调大 `spring.servlet.multipart.max-file-size` 和 `file.max-size-bytes`；注意 20–25MB 的文件当前由后端 multipart 拒绝，返回 500 而不是 413 |
 | 磁盘满 | 上传文件、multipart 临时目录或 MySQL 数据增长 | 清旧备份/旧镜像；扩容磁盘；检查 `uploads` 异常大文件；确认 `spring.servlet.multipart.location` 指向有容量限制的卷并清理残留临时文件 |
-| 所有用户登录/验证码很快触发 429 | 后端没把 Nginx 识别为受信代理，所有请求都按同一个对端 IP 限流 | 确认 `TRUSTED_PROXIES` 覆盖 frontend 容器所在网段（与 `DOCKER_SUBNET` 一致） |
+| 所有用户验证码/注册或登录快桶很快触发 429 | 后端没把 Nginx 识别为受信代理，所有请求都按同一个对端 IP 限流 | 确认 `TRUSTED_PROXIES` 覆盖 frontend 容器所在网段（与 `DOCKER_SUBNET` 一致） |
 | MySQL 起不来 | 数据目录权限、密码变更、磁盘满 | 看 `docker compose logs mysql`；需要时从备份恢复 |
 | 80 端口被占用 | 其他 Web 服务 | 改 `HTTP_PORT` 并放行对应端口 |
 | 页面打开发布后还是旧版 | 浏览器缓存、Nginx 缓存 | `index.html` 已设 `no-store`；确认 `docker compose up -d --build` 重建了 frontend |
