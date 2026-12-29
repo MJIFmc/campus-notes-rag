@@ -5,8 +5,11 @@
  * 1. register 先用 UsernamePolicy.normalize 归一化用户名并校验密码长度与 UTF-8 字节数，再查询重名，存在则抛 USERNAME_EXISTS。
  * 2. register 先校验图像验证码（一次性消费，失败抛 CAPTCHA_INVALID），再把密码经 BCrypt 编码后写入 User，角色固定为 STUDENT；并发插入冲突由 DuplicateKeyException 兜底转为 USERNAME_EXISTS。
  * 3. login 先用 CaptchaService 校验图像验证码（一次性消费，失败抛 CAPTCHA_INVALID），再按
- *    来源 IP 与归一化用户名（trim + 小写）检查失败凭据限流：验证码无效不消耗配额；只有账号或密码
- *    校验失败才累加计数；用户不存在或密码不匹配统一抛 AUTH_FAILED，避免暴露用户名是否注册。
+ *    「IP + 归一化用户名」快桶（LOGIN 10 次/分钟）与「归一化用户名」慢桶（LOGIN_NAME 50 次/小时）
+ *    复合检查失败凭据限流：验证码无效不消耗配额；只有账号或密码校验失败才在 RateLimitService 的
+ *    同一个锁内原子判定并对两个桶各累加一次计数；并发打满时抛 429，否则用户不存在或密码不匹配统一
+ *    抛 AUTH_FAILED，避免暴露用户名是否注册。
+ *    快桶防同一出口下单个用户名的喷发而不牵连共享 NAT IP 的其他用户；慢桶按用户名跨 IP 防分布式爆破（#65）。
  * 4. passwordMatches 对超过 72 字节的密码直接判失败，并捕获 IllegalArgumentException 把异常哈希降级为认证失败而非 500。
  *    用户不存在时同样对 DUMMY_BCRYPT_HASH 执行一次 matches，使响应耗时与密码错误的路径一致，避免通过计时判断用户名是否已注册（#64）。
  * 5. me 依据 AuthUser 的 userId 回查数据库，用户已被删除时抛 UNAUTHORIZED。
@@ -15,7 +18,6 @@ package com.campus.notes.auth;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -97,7 +99,10 @@ public class AuthService {
         String username = trimUsername(request.username());
         // trim + 小写与 UsernamePolicy 的 trim 语义及数据库大小写不敏感排序规则保持一致
         String normalizedUsername = username.toLowerCase(Locale.ROOT);
-        if (isLoginRateLimited(clientIp, normalizedUsername)) {
+        // 密码校验前的提前拒绝检查（只读，不计数）：避免已限流请求继续做查库与 BCrypt。
+        // 真正的失败判定与计数在下方失败路径通过 anyLimitedAndRecord(..., true) 一次原子完成，
+        // 因此即便并发请求同时通过这里的预检查，计数也不会超过上限。
+        if (anyLoginBucketLimited(clientIp, normalizedUsername, false)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "登录请求过于频繁，请稍后重试");
         }
         User user = userMapper.selectOne(
@@ -105,36 +110,42 @@ public class AuthService {
         if (user == null) {
             // 用户不存在：仍执行一次哈希比对，保证与“密码错误”分支耗时一致（#64），结果同样为 AUTH_FAILED
             passwordMatches(request.password(), DUMMY_BCRYPT_HASH);
-            recordLoginFailure(clientIp, normalizedUsername);
-            throw new BusinessException(ErrorCode.AUTH_FAILED);
+            throwLoginFailure(clientIp, normalizedUsername);
         }
         if (!passwordMatches(request.password(), user.getPasswordHash())) {
-            recordLoginFailure(clientIp, normalizedUsername);
-            throw new BusinessException(ErrorCode.AUTH_FAILED);
+            throwLoginFailure(clientIp, normalizedUsername);
         }
         JwtToken token = jwtService.generate(user);
         return new AuthResponse(token.accessToken(), token.expiresIn(),
                 new LoginUserResponse(user.getUserId(), user.getRole()));
     }
 
-    private boolean isLoginRateLimited(String clientIp, String normalizedUsername) {
-        return rateLimitService.isLimited(loginIpLimitKey(clientIp), RateLimitService.Action.LOGIN)
-                || rateLimitService.isLimited(loginUserLimitKey(clientIp, normalizedUsername),
-                RateLimitService.Action.LOGIN);
+    /**
+     * 复合判定登录双桶：IP + 归一化用户名快桶（LOGIN 10 次/分钟）+ 归一化用户名慢桶（LOGIN_NAME 50 次/小时）。
+     * 快桶额外带用户名，同一校园 NAT 出口下各用户互不连坐；慢桶跨 IP 共享，限制对同一账号的分布式爆破。
+     * record=false 只做检查，登录成功路径不消耗任何配额；record=true 表示本次凭据校验失败，
+     * 由 RateLimitService 在同一把锁内原子判定并对未超限的两个桶各记 1 次，若并发下已达上限则返回 true。
+     */
+    private boolean anyLoginBucketLimited(String clientIp, String normalizedUsername, boolean record) {
+        String[] keys = {loginIpLimitKey(clientIp, normalizedUsername), loginNameLimitKey(normalizedUsername)};
+        RateLimitService.Action[] actions = {RateLimitService.Action.LOGIN, RateLimitService.Action.LOGIN_NAME};
+        return rateLimitService.anyLimitedAndRecord(keys, actions, record);
     }
 
-    private void recordLoginFailure(String clientIp, String normalizedUsername) {
-        rateLimitService.tryAcquire(loginIpLimitKey(clientIp), RateLimitService.Action.LOGIN);
-        rateLimitService.tryAcquire(loginUserLimitKey(clientIp, normalizedUsername),
-                RateLimitService.Action.LOGIN);
+    // 失败路径：判定与计数在同一原子调用内完成，已超限返回 429，否则记录失败并返回 AUTH_FAILED
+    private void throwLoginFailure(String clientIp, String normalizedUsername) {
+        if (anyLoginBucketLimited(clientIp, normalizedUsername, true)) {
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "登录请求过于频繁，请稍后重试");
+        }
+        throw new BusinessException(ErrorCode.AUTH_FAILED);
     }
 
-    private static String loginIpLimitKey(String clientIp) {
-        return "login:ip:" + clientIp;
+    private static String loginIpLimitKey(String clientIp, String normalizedUsername) {
+        return "login:ip:" + clientIp + ":" + normalizedUsername;
     }
 
-    private static String loginUserLimitKey(String clientIp, String normalizedUsername) {
-        return "login:user:" + clientIp + ":" + normalizedUsername;
+    private static String loginNameLimitKey(String normalizedUsername) {
+        return "login:name:" + normalizedUsername;
     }
 
     public UserResponse me(AuthUser authUser) {

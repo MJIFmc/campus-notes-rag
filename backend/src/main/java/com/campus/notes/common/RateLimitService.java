@@ -4,21 +4,25 @@
  * 所属层次：基础设施（统一响应/异常处理/请求追踪/限流）
  * 代码逻辑：
  * 1. 内部枚举 Action 定义各操作阈值与窗口：NOTE_CREATE 每分钟 60 次、AI_CHAT 每分钟 10 次、
- *    RAG_SEARCH 每分钟 30 次、RAG_REINDEX 每 5 分钟 1 次、LOGIN 每分钟 10 次、REGISTER 每小时 10 次、
- *    CAPTCHA 每分钟 30 次、FILE_UPLOAD 每分钟 20 次。
- * 2. tryAcquire 以 key 在对应 Action 分区内计数：String 重载支持任意维度（用户名/IP），
- *    Long 重载委托给 String 版本，既有 AI/RAG 按 userId 计数的调用保持不变；isLimited 只查询当前
- *    是否已达上限、不推进计数，供“先验验证码、仅失败计入凭据次数”的登录流程使用。
- * 3. 存储按 Action 分区（每个 Action 一张访问顺序的 LinkedHashMap，各自容量上限 maxEntries，默认 10000），
+ *    RAG_SEARCH 每分钟 30 次、RAG_REINDEX 每 5 分钟 1 次、LOGIN 每分钟 10 次（按 IP + 归一化用户名的快桶）、
+ *    LOGIN_NAME 每小时 50 次（按归一化用户名的慢桶）、REGISTER 每小时 10 次、CAPTCHA 每分钟 30 次、
+ *    FILE_UPLOAD 每分钟 20 次。
+ * 2. tryAcquire 以 key 在对应 Action 分区内计数：String 重载支持任意维度（用户名/IP），Long 重载委托给
+ *    String 版本，既有 AI/RAG 按 userId 计数的调用保持不变；isLimited 只查询当前是否已达上限、不推进计数，
+ *    供“先验验证码、仅失败计入凭据次数”的登录流程使用。
+ * 3. anyLimitedAndRecord 在同一把锁内对多个桶做复合判定与失败计数：任一桶已达上限即拒绝且不推进
+ *    计数，否则 record=true 时对每个桶各记 1 次、record=false 只检查。登录失败路径用它把多桶判定与计数
+ *    收进同一个原子调用，避免 isLimited 与补记两次调用之间的并发超发。
+ * 4. 存储按 Action 分区（每个 Action 一张访问顺序的 LinkedHashMap，各自容量上限 maxEntries，默认 10000），
  *    验证码等随机 key 泛滥只会挤占自己分区的内存，不会触碰登录/注册的窗口；按固定间隔惰性清理已过期窗口，
  *    避免每个请求都全表扫描。
- * 4. 分区满时的策略按 Action 区分：LOGIN / REGISTER 采用 fail-closed —— 新 key 不淘汰任何已有窗口，
- *    而是直接按超限处理（tryAcquire 返回 false、isLimited 返回 true），已有窗口照常工作；其余 Action
- *    （CAPTCHA / AI_CHAT / RAG_SEARCH / RAG_REINDEX / FILE_UPLOAD）淘汰最久未访问的条目（LRU），保证随机 key 泛滥时
- *    内存仍有界。
- * 5. 窗口已过期（now - startMillis 达到窗口长度）则重置计数为 1 并放行；未过期且计数已达 limit 则
+ * 5. 分区满时的策略按 Action 区分：LOGIN / LOGIN_NAME / REGISTER 采用 fail-closed —— 新 key 不淘汰任何
+ *    已有窗口，而是直接按超限处理（tryAcquire 返回 false、isLimited 返回 true），已有窗口照常工作；
+ *    其余 Action（NOTE_CREATE / CAPTCHA / AI_CHAT / RAG_SEARCH / RAG_REINDEX / FILE_UPLOAD）淘汰最久
+ *    未访问的条目（LRU），保证随机 key 泛滥时内存仍有界。
+ * 6. 窗口已过期（now - startMillis 达到窗口长度）则重置计数为 1 并放行；未过期且计数已达 limit 则
  *    拒绝；所有读写在同一把锁内完成，避免并发计数超发。
- * 6. 时钟由构造器注入（默认 Clock.systemUTC()），包级私有构造便于测试操控时间与容量；计数仅存本机内存，
+ * 7. 时钟由构造器注入（默认 Clock.systemUTC()），包级私有构造便于测试操控时间与容量；计数仅存本机内存，
  *    多实例部署不共享。
  */
 package com.campus.notes.common;
@@ -42,6 +46,7 @@ public class RateLimitService {
         RAG_SEARCH(30, Duration.ofMinutes(1)),
         RAG_REINDEX(1, Duration.ofMinutes(5)),
         LOGIN(10, Duration.ofMinutes(1)),
+        LOGIN_NAME(50, Duration.ofHours(1)),
         REGISTER(10, Duration.ofHours(1)),
         CAPTCHA(30, Duration.ofMinutes(1)),
         FILE_UPLOAD(20, Duration.ofMinutes(1));
@@ -94,9 +99,9 @@ public class RateLimitService {
         }
     }
 
-    // LOGIN / REGISTER 的表满后不允许淘汰已有窗口：被淘汰的窗口会让封禁/配额重置（fail-open）
+    // LOGIN / LOGIN_NAME / REGISTER 的表满后不允许淘汰已有窗口：被淘汰的窗口会让封禁/配额重置（fail-open）
     private static boolean evictsWhenFull(Action action) {
-        return action != Action.LOGIN && action != Action.REGISTER;
+        return action != Action.LOGIN && action != Action.LOGIN_NAME && action != Action.REGISTER;
     }
 
     /**
@@ -107,21 +112,7 @@ public class RateLimitService {
     public synchronized boolean tryAcquire(String key, Action action) {
         long now = clock.millis();
         purgeExpiredIfNeeded(now);
-        Map<String, Window> windows = windowsByAction.get(action);
-        Window window = windows.get(key);
-        if (window == null || now - window.startMillis() >= window.windowMillis()) {
-            // 新窗口且表已满：fail-closed 的 Action 直接拒绝，不挤掉任何已有窗口
-            if (!evictsWhenFull(action) && window == null && windows.size() >= maxEntries) {
-                return false;
-            }
-            putBounded(action, windows, key, new Window(now, action.windowMillis(), 1));
-            return true;
-        }
-        if (window.count() >= action.limit()) {
-            return false;
-        }
-        putBounded(action, windows, key, new Window(window.startMillis(), window.windowMillis(), window.count() + 1));
-        return true;
+        return recordOne(key, action, now);
     }
 
     /**
@@ -130,14 +121,36 @@ public class RateLimitService {
     public synchronized boolean isLimited(String key, Action action) {
         long now = clock.millis();
         purgeExpiredIfNeeded(now);
-        Map<String, Window> windows = windowsByAction.get(action);
-        Window window = windows.get(key);
-        if (window == null) {
-            // 表已满时新 key 会被 tryAcquire 拒绝，这里保持一致，避免调用方“未被限流”的误判
-            return !evictsWhenFull(action) && windows.size() >= maxEntries;
+        return isLimitedInAction(key, action, now);
+    }
+
+    /**
+     * 复合判定 + 计数：在同一个 synchronized 调用内检查所有桶；任一桶已达上限立即返回 true
+     * （不推进任何计数）；否则当 record 为 true 时对每个桶各记 1 次失败并返回 false，record 为
+     * false 时只做检查。登录失败路径用它把「多桶判定」与「失败计数」收进同一个原子调用，
+     * 避免每个桶各自加锁或先查后记造成并发超发。
+     */
+    public synchronized boolean anyLimitedAndRecord(String[] keys, Action[] actions, boolean record) {
+        Objects.requireNonNull(keys, "keys");
+        Objects.requireNonNull(actions, "actions");
+        if (keys.length != actions.length) {
+            throw new IllegalArgumentException("keys and actions must have the same length");
         }
-        return now - window.startMillis() < window.windowMillis()
-                && window.count() >= action.limit();
+        long now = clock.millis();
+        purgeExpiredIfNeeded(now);
+        boolean limited = false;
+        for (int i = 0; i < keys.length; i++) {
+            if (isLimitedInAction(keys[i], actions[i], now)) {
+                limited = true;
+            }
+        }
+        if (limited || !record) {
+            return limited;
+        }
+        for (int i = 0; i < keys.length; i++) {
+            recordOne(keys[i], actions[i], now);
+        }
+        return false;
     }
 
     /**
@@ -161,6 +174,37 @@ public class RateLimitService {
     // 仅测试使用：某个 Action 分区当前持有的窗口数
     synchronized int trackedKeyCount(Action action) {
         return windowsByAction.get(action).size();
+    }
+
+    // 调用方必须已持有 this 锁并完成过期清理
+    private boolean isLimitedInAction(String key, Action action, long now) {
+        Map<String, Window> windows = windowsByAction.get(action);
+        Window window = windows.get(key);
+        if (window == null) {
+            // 表已满时新 key 会被 tryAcquire 拒绝，这里保持一致，避免调用方“未被限流”的误判
+            return !evictsWhenFull(action) && windows.size() >= maxEntries;
+        }
+        return now - window.startMillis() < window.windowMillis()
+                && window.count() >= action.limit();
+    }
+
+    // 调用方必须已持有 this 锁并完成过期清理
+    private boolean recordOne(String key, Action action, long now) {
+        Map<String, Window> windows = windowsByAction.get(action);
+        Window window = windows.get(key);
+        if (window == null || now - window.startMillis() >= window.windowMillis()) {
+            // 新窗口且表已满：fail-closed 的 Action 直接拒绝，不挤掉任何已有窗口
+            if (!evictsWhenFull(action) && window == null && windows.size() >= maxEntries) {
+                return false;
+            }
+            putBounded(action, windows, key, new Window(now, action.windowMillis(), 1));
+            return true;
+        }
+        if (window.count() >= action.limit()) {
+            return false;
+        }
+        putBounded(action, windows, key, new Window(window.startMillis(), window.windowMillis(), window.count() + 1));
+        return true;
     }
 
     private void purgeExpiredIfNeeded(long now) {
@@ -188,6 +232,5 @@ public class RateLimitService {
     }
 
     //record：不可变对象，包含窗口起点、窗口长度与计数；保存 windowMillis 以便清理时判断各自过期时间
-    private record Window(long startMillis, long windowMillis, int count) {
-    }
+    private record Window(long startMillis, long windowMillis, int count) {}
 }

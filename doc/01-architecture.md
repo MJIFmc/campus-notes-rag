@@ -133,7 +133,7 @@ HTTP 请求
 登录：
 
 1. `POST /api/auth/login`，先校验一次性图像验证码（失败返回 400 `CAPTCHA_INVALID`，不进入限流计数）。
-2. 验证码通过后按来源 IP 与归一化用户名（trim + 小写）两层检查限流（各 10 次/分钟，超限 429 `TOO_MANY_REQUESTS`）；只有账号不存在/密码错误的凭据失败才计入次数，成功登录不计数。
+2. 验证码通过后检查登录失败限流：`IP + 归一化用户名`（trim + 小写）快桶 10 次/分钟 + `归一化用户名`慢桶 50 次/小时；只有账号不存在/密码错误的凭据失败才在 `RateLimitService` 的同一个原子调用内判定并计入两个桶，成功登录不计数，超限返回 429 `TOO_MANY_REQUESTS`。快桶带用户名，同一校园 NAT 出口下不同用户互不连坐；慢桶按用户名跨 IP 共享，同一账号从 50 个不同 IP 各失败 1 次后所有 IP 都被拦（验证码仍按 IP 30 次/分钟）。
 3. 按用户名查用户；用户不存在或密码不匹配统一返回 401 `AUTH_FAILED`（不暴露用户名是否注册）。
 4. 签发 JWT（HS256，subject=userId，claims 含 username/role，默认 24 小时），返回 `{accessToken, expiresIn, user:{userId, role}}`。
 
@@ -255,7 +255,7 @@ NoteIndexListener.onNoteIndex（无 @Async，事务提交后手动入队 indexEx
 | 索引版本校验 | `NoteIndexService` | 处理前、落库前各查一次版本，防止旧任务覆盖新内容 |
 | 事务事件 | `NoteIndexEvent` / `NoteReindexAllEvent` | `@TransactionalEventListener(AFTER_COMMIT)`，避免索引任务读到未提交数据；无事务时 fallback 执行 |
 | 线程池 | `indexExecutor`（2–4 线程，队列 1000）、`reindexExecutor`（单线程，队列 1000） | 索引与重建都异步，不阻塞保存请求；`indexExecutor` 队列满时当篇标记 `FAILED`（版本保护），启动补扫 `PENDING`/`PROCESSING` 笔记 |
-| 内存限流 | 创建笔记 60 次/分、AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口：按 Action 分区，每个分区最多 10000 个 key（总上限为 Action 种类数 × 10000）；LOGIN / REGISTER 分区满表时 fail-closed，新 key 不淘汰已有窗口而直接拒绝，其余 Action 超限淘汰最久未访问条目；每 60 秒惰性清理过期窗口；单实例有效 |
+| 内存限流 | 创建笔记 60 次/分、AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟、上传 20 次/分（均按用户）；登录失败（IP + 归一化用户名快桶 10 次/分 + 归一化用户名慢桶 50 次/小时，慢桶跨 IP 共享）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口：按 Action 分区，每个分区最多 10000 个 key（总上限为 Action 种类数 × 10000）；LOGIN / LOGIN_NAME / REGISTER 分区满表时 fail-closed，新 key 不淘汰已有窗口而直接拒绝，其余 Action 超限淘汰最久未访问条目；每 60 秒惰性清理过期窗口；单实例有效 |
 | 并发信号量 | AI 问答全局最多 2 个并发、语义检索全局最多 4 个并发 | 防止大模型请求和全量余弦检索把线程池、内存占满 |
 
 事务边界注意点：
