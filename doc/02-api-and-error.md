@@ -823,7 +823,7 @@ curl -s -X POST http://localhost:8080/api/files \
 | 文件 | 100 个 / 500MB | 每用户；上传在事务内先对 `user` 行加 `FOR UPDATE` 再计数，同一用户的并发上传串行校验，不会同时越过上限 | 400 `PARAM_INVALID` |
 | 笔记标签 | 20 个 | 每篇笔记 | 400 `PARAM_INVALID` |
 
-限流是内存固定窗口计数，**只在单实例内有效**，重启后清零；多实例部署时会各自计数。计数容器最多保留 10000 个窗口 key，超出淘汰最久未使用的条目，并按分钟惰性清理过期窗口；验证码校验不通过不会写入登录限流计数。
+限流是内存固定窗口计数，**只在单实例内有效**，重启后清零；多实例部署时会各自计数。计数容器按 Action 分区，每个分区最多保留 10000 个窗口 key（总上限为 Action 种类数 × 10000）；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed：不淘汰已有窗口，新 key 直接按超限处理，其余 Action 超出上限时淘汰最久未使用的条目；每 60 秒惰性清理过期窗口；验证码校验不通过不会写入登录限流计数。
 
 登录/注册/验证码按来源 IP 限流。来源 IP 的解析规则：只有当 TCP 对端地址命中 `TRUSTED_PROXIES`（`app.trusted-proxies`）配置的受信代理时才读取代理头，此时取 `X-Forwarded-For` 最右侧的非受信条目（没有 XFF 时用 `X-Real-IP`）；其余情况一律使用 TCP 对端地址。因此直连后端或在受信代理之外伪造 `X-Forwarded-For` / `X-Real-IP` 都不会改变限流 key。compose 部署默认把前端 Nginx 容器所在网段设为受信代理，见 `deploy/README.md`。
 

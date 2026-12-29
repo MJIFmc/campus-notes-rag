@@ -251,7 +251,7 @@ NoteIndexListener.onNoteIndex  @Async("indexExecutor")
 | 索引版本校验 | `NoteIndexService` | 处理前、落库前各查一次版本，防止旧任务覆盖新内容 |
 | 事务事件 | `NoteIndexEvent` / `NoteReindexAllEvent` | `@TransactionalEventListener(AFTER_COMMIT)`，避免索引任务读到未提交数据；无事务时 fallback 执行 |
 | 线程池 | `indexExecutor`（2–4 线程，队列 100）、`reindexExecutor`（单线程，队列 1000） | 索引与重建都异步，不阻塞保存请求 |
-| 内存限流 | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口（最多 10000 个 key，惰性清理过期），单实例有效 |
+| 内存限流 | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（IP / IP+归一化用户名）；注册 10 次/时、验证码 30 次/分（IP） | 有界内存固定窗口：按 Action 分区，每个分区最多 10000 个 key（总上限为 Action 种类数 × 10000）；LOGIN / REGISTER 分区满表时 fail-closed，新 key 不淘汰已有窗口而直接拒绝，其余 Action 超限淘汰最久未访问条目；每 60 秒惰性清理过期窗口；单实例有效 |
 | 并发信号量 | AI 问答全局最多 2 个并发 | 防止大模型请求把线程池占满 |
 
 事务边界注意点：
