@@ -70,6 +70,7 @@ jwt:
 | `spring.servlet.multipart.max-request-size` | `25MB` | — | 整个 multipart 请求上限，留了表单开销余量 |
 | `spring.config.import` | `.env`、`../.env` | — | 见第 2 节 |
 | `app.cors.allowed-origins` | `http://localhost:5173` | `CORS_ALLOWED_ORIGINS` | CORS 白名单，多个用逗号分隔 |
+| `app.trusted-proxies` | 空 | `TRUSTED_PROXIES` | 受信反向代理（IP/CIDR，逗号分隔），只有对端命中时才采信 `X-Forwarded-For` / `X-Real-IP` |
 
 ### 3.2 数据源
 
@@ -162,6 +163,7 @@ Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 | `FILE_MAX_FILE_COUNT` | 否 | `100` | 否 | 每用户文件数 |
 | `FILE_MAX_TOTAL_BYTES` | 否 | `524288000` | 否 | 每用户总容量 |
 | `CORS_ALLOWED_ORIGINS` | 生产必填 | `http://localhost:5173` | 否 | 浏览器访问的地址 |
+| `TRUSTED_PROXIES` | 反向代理部署必填 | 空 | 否 | 受信代理 IP/CIDR，逗号分隔；空表示只按 TCP 对端地址限流 |
 | `AI_PROVIDER` | 否 | `deepseek` | 否 | `deepseek` 或 `glm` |
 | `AI_BASE_URL` | 否 | `https://api.deepseek.com` | 否 | OpenAI 兼容接口根地址 |
 | `AI_MODEL` | 否 | `deepseek-chat` | 否 | 模型名 |
@@ -351,8 +353,8 @@ GLM_API_KEY=...
 
 | 组件 | 参数 | 行为 |
 |---|---|---|
-| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，`LinkedHashMap`（access-order）最多 10000 个 key，超限淘汰最久未访问条目；按分钟惰性清理过期窗口；重启清零；多实例各自计数 |
-| `ClientIpResolver` | X-Real-IP → X-Forwarded-For 首跳 → 直连地址 | 认证限流按 IP 计数的来源解析；生产 Nginx 覆盖 X-Real-IP，客户端伪造头无效 |
+| `RateLimitService` | AI 10 次/分、检索 30 次/分、重建 1 次/5 分钟（按用户）；登录失败 10 次/分（按 IP 与 IP+归一化用户名两层，仅验证码通过后的账号/密码失败计数）、注册 10 次/小时（按 IP）、验证码 30 次/分（按 IP） | 固定窗口，按 Action 分区，每个分区一张访问顺序 `LinkedHashMap`、上限 10000 个 key，总上限为 Action 种类数 × 10000；`LOGIN` / `REGISTER` 等认证 Action 分区满表时 fail-closed，不淘汰已有窗口，新 key 直接按限流处理；其余 Action 超限淘汰最久未访问条目（LRU）；每 60 秒惰性清理过期窗口；重启清零；多实例各自计数 |
+| `ClientIpResolver` | 对端为受信代理时取 X-Forwarded-For 最右侧非受信条目（无 XFF 时用 X-Real-IP），否则用对端地址 | 认证限流按 IP 计数的来源解析；受信范围由 `app.trusted-proxies` 决定，未配置时伪造代理头无效 |
 | `CaptchaService` | 4 位数字+大写验证码，5 分钟有效、一次性 | EasyCaptcha 生成，答案存内存 `ConcurrentHashMap`，惰性清理过期并设容量上限 |
 | AI 并发信号量 | 全局 2 | 每个实例最多 2 个 AI 请求同时进行，超了立即 429 |
 | `indexExecutor` | 核心 2、最大 4、队列 100、线程名 `note-index-` | 单篇笔记的索引任务；队列满时提交会失败 |
@@ -361,7 +363,7 @@ GLM_API_KEY=...
 
 排障要点：
 
-- 登录/注册/验证码返回 429：先确认是否真实高频调用；登录仅统计验证码通过后的账号/密码失败（IP 与 IP+归一化用户名两层），无效验证码不会消耗配额；按 IP 限流只锁该来源，重启进程会清零。
+- 登录/注册/验证码返回 429：先确认是否真实高频调用；登录仅统计验证码通过后的账号/密码失败（IP 与 IP+归一化用户名两层），无效验证码不会消耗配额；按 IP 限流只锁该来源，重启进程会清零。若 `LOGIN` / `REGISTER` 分区已被大量唯一 key 填满，新 key 会因 fail-closed 直接被拒绝，直到过期窗口被清理。
 - 验证码一直报 CAPTCHA_INVALID：确认前端在每次失败后刷新了验证码（旧 captchaId 必然已作废）；确认请求体带了 captchaId/captchaCode。
 
 - 日志里看到 `note-index-1`、`note-reindex-1` 线程名，说明是异步索引线程，不是请求线程。
