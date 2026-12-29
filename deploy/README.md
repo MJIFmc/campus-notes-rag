@@ -103,6 +103,8 @@ docker compose ps
 
 首次构建需要下载依赖，通常 5～10 分钟。确认 `mysql` 为 `healthy`、`backend` 和 `frontend` 为 `Up`。
 
+说明：`backend/.dockerignore` 与 `frontend/.dockerignore` 排除了 `.env` / `.env.*`、`.git` 等文件，避免本地密钥进入构建上下文和镜像层；因此构建期 Vite 变量（如 `VITE_API_BASE_URL`）不会从本地 `.env` 自动读取，需要时通过 Docker build args 或 CI 注入。
+
 查看日志：
 
 ```bash

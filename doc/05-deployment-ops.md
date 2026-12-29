@@ -190,8 +190,8 @@ JAVA_TOOL_OPTIONS: >-
 注意：
 
 - 容器内存限制必须大于“堆 + Metaspace + 线程栈 + 直接内存”，否则会被 OOM Killer 杀掉。`-Xmx512m` 时容器限制建议 ≥1G。
-- 当前 `deploy/docker-compose.yml` 没有给 backend 设置内存限制；2C4G 机器建议给 backend 1–1.5G，给 MySQL 1G 左右，给前端 Nginx 128M 即可。
-- 在 Compose 里可以用 `mem_limit` 或 `deploy.resources.limits`（后者需要 Swarm 语义，单机 Compose 用 `mem_limit` 更直接）。
+- 当前 `deploy/docker-compose.yml` 已为 backend 设置 `mem_limit: 1g`、frontend（Nginx）设置 `mem_limit: 128m`；MySQL 未设硬上限，2C4G 机器建议给 MySQL 约 1G。backend 同时启用 `cap_drop: [ALL]` 与 `security_opt: no-new-privileges`；frontend 因 nginx master 需要 root 绑定 80 并切换 worker 用户，只启用 `no-new-privileges`。
+- 调整 JVM 参数时通过 `JAVA_TOOL_OPTIONS`（见上），并确保堆上限明显小于容器内存限制；在 Compose 里可以用 `mem_limit` 或 `deploy.resources.limits`（后者需要 Swarm 语义，单机 Compose 用 `mem_limit` 更直接）。
 - 堆 dump 和 GC 日志写在 `/app`，该目录属主是 `app` 用户，容器内可写；但重启容器会丢，需要的话挂卷。
 - 不要用 `docker compose run backend -Xmx...` 传 JVM 参数，那个位置会被当成应用参数，不是 JVM 参数。
 
