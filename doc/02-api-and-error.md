@@ -565,7 +565,7 @@ curl -s -X DELETE "http://localhost:8080/api/notes/12?version=4" \
 - 只查询当前用户 `INDEXED` 状态笔记的分块；没有已索引笔记时直接返回 `{"results":[]}`，不调用 embedding、也不查分块表；有已索引笔记但没有命中同样返回空结果。
 - 校验顺序：`query` 超过 1000 字符在限流前直接返回 400 `PARAM_INVALID`（不消耗配额）；`topK` 越界、`query` trim 后为空返回 400 `PARAM_INVALID`。
 - 限流：每用户 30 次/分钟，超限返回 429 `TOO_MANY_REQUESTS`；每实例全局最多 4 个并发检索，占满时立即返回 429 `TOO_MANY_REQUESTS`（“语义检索服务当前繁忙，请稍后再试”），请求结束后归还名额。
-- 存在已索引笔记且 Ollama 没启动时返回 500 `INTERNAL_ERROR`，`message` 会提示 Ollama 服务地址；没有已索引笔记时不会访问 Ollama。
+- 存在已索引笔记且 Ollama 不可用时返回 500 `INTERNAL_ERROR`，响应 `message` 只提示“Ollama embedding 服务暂时不可用，请联系管理员检查向量服务配置”，不再包含服务地址；实际地址只记录在服务端 DEBUG 日志（`Ollama embedding request failed against ...`）。没有已索引笔记时不会访问 Ollama。
 
 ### 8.2 索引配置与状态
 
@@ -589,6 +589,8 @@ curl -s -X DELETE "http://localhost:8080/api/notes/12?version=4" \
   "requestId": "...."
 }
 ```
+
+- `baseUrl`：仅 `ADMIN` 返回真实值；其他登录用户恒为空字符串 `""`，设置页对空值显示“已配置（地址仅管理员可见）”。`provider` / `model` / `dimension` 仍对所有登录用户可见。
 
 ### 8.3 重建索引
 
@@ -663,6 +665,7 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 
 字段说明：
 
+- `baseUrl`：仅 `ADMIN` 返回真实地址；其他登录用户在 `GET/PATCH/DELETE` 响应中恒为空字符串 `""`（避免泄露内网服务拓扑），页面显示“已配置（地址仅管理员可见）”（未配置时 AI 配置卡片显示“—”）。
 - `configured`：当前生效配置是否配置了 Key（在线或环境变量）。
 - `apiKeyMasked`：已配置时为固定掩码 `••••••••`，未配置为空串；掩码与真实 Key 无关，接口任何情况下都不返回 Key 本身。
 - `apiKeySource`：`runtime`（在线加密配置）/ `environment`（环境变量）/ `none`。
@@ -683,9 +686,10 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 ```
 
 - `provider` 仅支持 `deepseek` / `glm`；`model` 1–100 字符；`apiKey` 1–512 个可见 ASCII 字符。
-- `baseUrl` 在**在线配置中只允许公网 HTTPS 地址**：不能带 userinfo、查询参数、片段或 `..` 路径；`localhost`、`*.local`、`*.internal`、回环/私网/链路本地/CGNAT/元数据地址（含解析到这些地址的域名）会被拒绝（400 `PARAM_INVALID`）。本地/Ollama 等内网地址请通过环境变量 `AI_BASE_URL` 配置，该路径不受此限制。
+- `baseUrl` 在**在线配置中只允许公网 HTTPS 地址**：不能带 userinfo、查询参数、片段或 `..` 路径；`localhost`、`*.local`、`*.internal`、回环/私网/链路本地/CGNAT/元数据地址（含解析到这些地址的域名），以及内嵌 IPv4 的 IPv6 过渡前缀 NAT64（`64:ff9b::/96`、`64:ff9b:1::/48`）、6to4（`2002::/16`）、Teredo（`2001::/32`）会被拒绝（400 `PARAM_INVALID`）。本地/Ollama 等内网地址请通过环境变量 `AI_BASE_URL` 配置，该路径不受此限制。
 - **Key 与来源绑定**：在线 Key 绑定到保存时的 `baseUrl` 来源（协议 + 主机 + 生效端口）。修改来源时必须在同一请求中填写新的 `apiKey` 或设置 `clearApiKey: true`，否则返回 400 `PARAM_INVALID`；只修改路径、模型等不改变来源的字段时可以留空 `apiKey` 保留原 Key。
 - **环境变量 Key 回退限制**：在线覆盖存在但没有在线 Key（或密文解密失败）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源时才会回退使用环境变量 Key；否则视为未配置（`configured=false`），避免把环境变量 Key 发往被修改过的主机。
+- **运行时复核与整体回退**：每次请求解析当前配置（`current()`）都会重新读取在线覆盖并对 `baseUrl` 再执行一次公网 HTTPS 策略校验（防止保存后被改库或 DNS 变化绕过保存时校验）；校验失败时记录 WARN（日志包含地址、绝不包含 Key），并整体回退环境变量配置（provider/baseUrl/model/Key 均取环境变量/默认值，忽略在线覆盖）。
 - `clearApiKey: true` 清除在线 Key，且不能与 `apiKey` 同时出现（否则 400）；`apiKey` 留空且不 clear 表示保持已保存在线 Key 不变。
 - 保存后立即生效，无需重启；在线覆盖优先于环境变量。返回结构与 `GET` 相同，仍只含掩码。
 - 非 `ADMIN` 调用返回 403 `FORBIDDEN`（“仅管理员可以修改 AI 配置”）。
@@ -695,7 +699,7 @@ curl -s -X POST http://localhost:8080/api/ai/chat \
 `POST /api/ai/settings/test`（仅 `ADMIN`）：请求体可带 `provider/baseUrl/model/apiKey` 草稿值，向模型发一次最小请求测试连通性。成功返回 `data: {"ok": true}`；失败返回统一错误结构，`message` 以“连接测试失败：”开头，不包含 Key 或上游响应体。安全规则：
 
 - 请求未传 `apiKey` 时，只能测试当前生效的同一个 `baseUrl`（可用已保存/环境变量 Key），请求里指定其他 `baseUrl` 会返回 400，避免把旧 Key 发往新地址。
-- 请求传入 `apiKey` 时，可用它测试草稿 `baseUrl`；草稿 `baseUrl` 同样必须满足公网 HTTPS 策略（拒绝私网/回环/元数据地址）。
+- 请求传入 `apiKey` 时，可用它测试草稿 `baseUrl`；草稿 `baseUrl` 同样必须满足公网 HTTPS 策略（拒绝私网/回环/元数据地址及 NAT64/6to4/Teredo 等 IPv6 过渡前缀）。
 
 **管理员初始化**：项目没有用户管理界面，`ADMIN` 需直接改库并让该用户重新登录（JWT 中的 role 才会更新）：
 

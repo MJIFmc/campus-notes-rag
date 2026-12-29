@@ -139,7 +139,7 @@ Key 选择逻辑（`AiProperties.effectiveApiKey`）：
 
 不会把两个厂商的 Key 同时发出去。
 
-**在线配置优先级**：管理员在设置页保存的 `ai_setting` 单行覆盖（provider/baseUrl/model/加密 Key）优先于环境变量；没有在线覆盖行时使用上表环境变量与默认值。在线覆盖存在但未保存在线 Key（或密文因加密密钥更换无法解密）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源（协议+主机+生效端口）时才回退 `effectiveApiKey()`，否则视为未配置，防止环境变量 Key 被发往其它主机。修改在线 `baseUrl` 的来源时必须同时提交新的 `apiKey` 或 `clearApiKey`。在线 `baseUrl` 仅允许公网 HTTPS（拒绝 localhost/私网/链路本地/元数据地址及解析到这些地址的域名）；本地或内网模型服务请保持用 `AI_BASE_URL` 环境变量配置。`GET/PATCH/DELETE /api/ai/settings` 只返回固定掩码与 Key 来源，不返回 Key。在线 Key 用 AES-256-GCM 加密，密钥来自 `AI_SETTINGS_ENCRYPTION_KEY`（未配置时回退 `JWT_SECRET`）；生产建议单独设置并妥善备份，更换后需要在设置页重新填写 Key。
+**在线配置优先级**：管理员在设置页保存的 `ai_setting` 单行覆盖（provider/baseUrl/model/加密 Key）优先于环境变量；没有在线覆盖行时使用上表环境变量与默认值。在线覆盖存在但未保存在线 Key（或密文因加密密钥更换无法解密）时，只有当在线 `baseUrl` 与环境变量 `AI_BASE_URL` 同源（协议+主机+生效端口）时才回退 `effectiveApiKey()`，否则视为未配置，防止环境变量 Key 被发往其它主机。修改在线 `baseUrl` 的来源时必须同时提交新的 `apiKey` 或 `clearApiKey`。在线 `baseUrl` 仅允许公网 HTTPS（拒绝 localhost/私网/链路本地/元数据地址及解析到这些地址的域名，也拒绝内嵌 IPv4 的 IPv6 过渡前缀 NAT64 `64:ff9b::/96`/`64:ff9b:1::/48`、6to4 `2002::/16`、Teredo `2001::/32`）；本地或内网模型服务请保持用 `AI_BASE_URL` 环境变量配置。每次请求解析当前配置（`current()`）时都会对在线 `baseUrl` 再复核一次地址策略，失败记录 WARN（含地址、不含 Key）并整体回退环境变量配置（provider/baseUrl/model/Key 均取环境变量/默认值）。`GET/PATCH/DELETE /api/ai/settings` 只返回固定掩码与 Key 来源，不返回 Key；`baseUrl` 仅 `ADMIN` 返回真实值，非管理员恒为空串，前端显示“已配置（地址仅管理员可见）”。在线 Key 用 AES-256-GCM 加密，密钥来自 `AI_SETTINGS_ENCRYPTION_KEY`（未配置时回退 `JWT_SECRET`）；生产建议单独设置并妥善备份，更换后需要在设置页重新填写 Key。
 
 ### 3.6 JWT
 
@@ -192,7 +192,7 @@ openssl rand -base64 48
 2. `.env` 已在 `.gitignore`；`.env.example` 和 `deploy/env.production.example` 只留空值或 `change-me` 占位。
 3. 生产环境不同用途的密码必须不同：数据库 root 密码、应用数据库密码、JWT 密钥、AI Key 不要复用。
 4. `deploy/.env` 权限设为 `600`，属主是部署用户。
-5. 日志里不打密钥；`AiSettingsResponse` 只返回 `configured`，接口不反显 Key。
+5. 日志里不打密钥；接口不反显 Key；`AiSettingsResponse` / `RagSettingsResponse` 的 `baseUrl` 仅对 `ADMIN` 返回真实值，非管理员为空串；Ollama 错误响应的 `message` 不包含服务地址，地址只记录在服务端 DEBUG 日志。
 6. 不要把整个项目目录（含 `.env`）打包发给别人、传到网盘或提交到公开仓库。一旦发出去，视为泄露，立刻轮换所有 Key 和密码。
 7. 数据库和后端容器不映射公网端口；生产只对外暴露 80/443。
 8. 依赖漏洞要关注：`npm audit`、`./mvnw dependency:tree`，但不要在没评估的情况下强行升级大版本。
@@ -265,13 +265,14 @@ Windows PowerShell 5.1 里 `curl` 是 `Invoke-WebRequest` 的别名，要写成 
 - `OllamaEmbeddingClient` 调 `POST /api/embed`，每批最多 8 条文本。
 - 连接超时 10 秒，读超时 180 秒（本地 CPU 推理慢，留足时间）。
 - 返回的向量会校验：条数必须和输入一致、维度必须等于 `embedding.dimension`、每个分量必须是有限数。
-- 失败时抛 `BusinessException(INTERNAL_ERROR)`，`message` 会提示“请确认服务地址：http://localhost:11434”。
+- 失败时抛 `BusinessException(INTERNAL_ERROR)`，`message` 为“Ollama embedding 服务暂时不可用，请联系管理员检查向量服务配置”，不再包含服务地址；实际服务地址只记录在服务端 DEBUG 日志（`Ollama embedding request failed against ...`）。
 
 ### 常见问题
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 日志 `Ollama embedding 请求失败` | Ollama 没启动 | `ollama serve` |
+| 响应 500 且日志 `Ollama embedding request failed against ...`（需 DEBUG） | Ollama 没启动或地址不对 | `ollama serve`；需要看请求地址时临时开 `LOGGING_LEVEL_COM_CAMPUS_NOTES=DEBUG` |
+| 日志 `Stored AI base URL failed policy revalidation` | 在线保存的 AI 地址运行时复核失败（如被改成内网/NAT64/6to4/Teredo 或 DNS 解析失败），已整体回退环境配置 | 检查 `ai_setting.base_url` 与 DNS；日志中的地址仅供服务端排查 |
 | 日志 `Ollama 向量维度不匹配：期望 2560，实际 xxx` | 模型和配置维度不一致 | 换回 `qwen3-embedding:4b`，或改 `embedding.dimension` 后重建索引 |
 | 首次建索引很慢 | 纯 CPU 推理 | 等；或配置 GPU |
 | 检索没结果但笔记有内容 | 笔记索引状态不是 `INDEXED`，或没有已索引笔记（此时直接返回空、不调用 embedding） | 看 `/api/rag/settings`，失败就重建 |
