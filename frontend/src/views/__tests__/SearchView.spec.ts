@@ -41,6 +41,8 @@ function resultTitles(wrapper: ReturnType<typeof mountView>): string[] {
 describe('SearchView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // The recent-search history lives in localStorage; each case starts clean.
+    localStorage.clear()
     searchNotes.mockResolvedValue({ results })
     vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: vi.fn() })
   })
@@ -154,5 +156,54 @@ describe('SearchView', () => {
 
     expect(resultTitles(wrapper)).toEqual(['极限', '积分'])
     expect(wrapper.text()).not.toContain('过期结果')
+  })
+
+  it('remembers recent searches and searches again when one is clicked', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.query-input input').setValue('极限的定义')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+    wrapper.unmount()
+
+    // A fresh visit still shows the history, and clicking an entry puts it back
+    // into the box and runs the same search the button would.
+    const next = mountView()
+    await flushPromises()
+
+    const recent = next.findAll('button').filter((item) => item.text().includes('极限的定义'))
+    expect(recent).toHaveLength(1)
+
+    await next.find('.query-input input').setValue('')
+    await recent[0]!.trigger('click')
+    await flushPromises()
+
+    expect((next.find('.query-input input').element as HTMLInputElement).value).toBe('极限的定义')
+    expect(searchNotes).toHaveBeenCalledTimes(2)
+    expect(searchNotes).toHaveBeenLastCalledWith('极限的定义', 5)
+    expect(resultTitles(next)).toEqual(['极限', '积分'])
+    // Re-running a remembered query must not store a second copy of it.
+    expect(
+      next.findAll('button').filter((item) => item.text().includes('极限的定义')),
+    ).toHaveLength(1)
+  })
+
+  it('hides results below the relevance threshold without searching again', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.query-input input').setValue('极限的定义')
+    await findButton(wrapper, '搜索').trigger('click')
+    await flushPromises()
+
+    expect(resultTitles(wrapper)).toEqual(['极限', '积分'])
+
+    await wrapper.find('input[aria-label="最低相关度"]').setValue('0.8')
+    await flushPromises()
+
+    expect(resultTitles(wrapper)).toEqual(['极限'])
+    expect(wrapper.text()).toContain('共 1 条结果')
+    expect(searchNotes).toHaveBeenCalledTimes(1)
   })
 })
