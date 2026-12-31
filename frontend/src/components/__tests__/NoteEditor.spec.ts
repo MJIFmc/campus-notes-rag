@@ -1,7 +1,9 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import ElementPlus, { ElSelect } from 'element-plus'
 import NoteEditor from '@/components/NoteEditor.vue'
+import { workspace } from '@/state/workspace'
 import { sanitizeHtml } from '@/utils/markdown'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
 
@@ -18,16 +20,23 @@ vi.mock('md-editor-v3', async () => {
         noEcharts: { type: Boolean, default: false },
         preview: { type: Boolean, default: true },
         disabled: { type: Boolean, default: false },
+        footers: { type: Array, default: undefined },
       },
       emits: ['update:modelValue'],
       setup(props, { emit }) {
+        // The real editor hides its native scrollbars and scrolls these two
+        // containers, so the stub renders them for the at-top checks.
         return () =>
-          h('textarea', {
-            class: 'md-editor-stub',
-            value: props.modelValue,
-            onInput: (event: Event) =>
-              emit('update:modelValue', (event.target as HTMLTextAreaElement).value),
-          })
+          h('div', { class: 'md-editor-stub-root' }, [
+            h('div', { class: 'cm-scroller' }),
+            props.preview ? h('div', { class: 'md-editor-preview-wrapper' }) : null,
+            h('textarea', {
+              class: 'md-editor-stub',
+              value: props.modelValue,
+              onInput: (event: Event) =>
+                emit('update:modelValue', (event.target as HTMLTextAreaElement).value),
+            }),
+          ])
       },
     }),
     MdPreview: defineComponent({
@@ -106,11 +115,40 @@ function lastDirtyChange(wrapper: ReturnType<typeof mountEditor>) {
   return events[events.length - 1]
 }
 
+/** jsdom has no `matchMedia`; this stands in for a narrow-screen viewport. */
+function stubMatchMedia(matches: boolean) {
+  const listeners = new Set<(event: MediaQueryListEvent) => void>()
+  const query = {
+    matches,
+    media: '(max-width: 640px)',
+    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+      listeners.add(listener)
+    },
+    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+      listeners.delete(listener)
+    },
+  }
+  window.matchMedia = vi.fn(() => query) as unknown as typeof window.matchMedia
+  return { query, listeners }
+}
+
+/** The at-top check is debounced, so a test has to outlive the debounce. */
+function afterDebounce() {
+  return new Promise((resolve) => setTimeout(resolve, 220))
+}
+
 // Every editor registers a window keydown listener, so wrappers must be torn
 // down between tests or a later test would see ⌘S handled by an old editor.
 enableAutoUnmount(afterEach)
 
 describe('NoteEditor', () => {
+  beforeEach(() => {
+    workspace.dirty = false
+    workspace.editorAtTop = true
+    // jsdom leaves `matchMedia` undefined; keep it that way unless a test stubs it.
+    Reflect.deleteProperty(window, 'matchMedia')
+  })
+
   it('renders the note title, content, folder and tags', () => {
     const wrapper = mountEditor()
     const titleInput = wrapper.find('.title-input input')
@@ -424,5 +462,113 @@ describe('NoteEditor', () => {
     expect(wrapper.find('.md-editor-stub').exists()).toBe(false)
     expect(wrapper.find('.title-input').exists()).toBe(false)
     expect(wrapper.text()).toContain('选择或新建笔记')
+  })
+
+  it('marks the title as unsaved only while the workspace is dirty', async () => {
+    const wrapper = mountEditor()
+
+    expect(wrapper.find('.title-dirty').exists()).toBe(false)
+
+    workspace.dirty = true
+    await nextTick()
+
+    const marker = wrapper.find('.title-dirty')
+    expect(marker.text()).toContain('未保存')
+    // A plain span, not a control: the marker is a hint, not something to click.
+    expect(marker.element.tagName).toBe('SPAN')
+
+    workspace.dirty = false
+    await nextTick()
+
+    expect(wrapper.find('.title-dirty').exists()).toBe(false)
+  })
+
+  it('drops the md-editor footers on narrow screens and keeps them on desktop', async () => {
+    stubMatchMedia(true)
+    const narrow = mountEditor()
+    await nextTick()
+    expect(narrow.findComponent({ name: 'MdEditor' }).props('footers')).toEqual([])
+
+    stubMatchMedia(false)
+    const desktop = mountEditor()
+    await nextTick()
+    expect(desktop.findComponent({ name: 'MdEditor' }).props('footers')).toBeUndefined()
+  })
+
+  it('follows the narrow-screen media query and stops listening when unmounted', async () => {
+    const { query, listeners } = stubMatchMedia(false)
+    const wrapper = mountEditor()
+
+    expect(listeners.size).toBe(1)
+
+    query.matches = true
+    listeners.forEach((listener) => listener({ matches: true } as MediaQueryListEvent))
+    await nextTick()
+
+    expect(wrapper.findComponent({ name: 'MdEditor' }).props('footers')).toEqual([])
+
+    wrapper.unmount()
+    expect(listeners.size).toBe(0)
+  })
+
+  it('reports the editor as below the top only when every scroll container left it', async () => {
+    const wrapper = mountEditor()
+    const input = wrapper.find('.cm-scroller').element
+    const preview = wrapper.find('.md-editor-preview-wrapper').element
+
+    expect(workspace.editorAtTop).toBe(true)
+
+    input.scrollTop = 120
+    input.dispatchEvent(new Event('scroll'))
+    await afterDebounce()
+    expect(workspace.editorAtTop).toBe(false)
+
+    // 分栏：输入区回到顶端，但预览区还在下面 → 仍然算离开顶端
+    preview.scrollTop = 80
+    preview.dispatchEvent(new Event('scroll'))
+    await afterDebounce()
+    expect(workspace.editorAtTop).toBe(false)
+
+    input.scrollTop = 0
+    input.dispatchEvent(new Event('scroll'))
+    await afterDebounce()
+    expect(workspace.editorAtTop).toBe(false)
+
+    preview.scrollTop = 0
+    preview.dispatchEvent(new Event('scroll'))
+    await afterDebounce()
+    expect(workspace.editorAtTop).toBe(true)
+  })
+
+  it('tracks the preview scroller in preview mode', async () => {
+    const wrapper = mountEditor()
+    await wrapper.findAll('.editor-mode button')[2]!.trigger('click')
+    await nextTick()
+
+    const preview = wrapper.find('.markdown-preview').element
+    preview.scrollTop = 60
+    preview.dispatchEvent(new Event('scroll'))
+    await afterDebounce()
+
+    expect(workspace.editorAtTop).toBe(false)
+  })
+
+  it('reports the editor as at the top while no note is selected', async () => {
+    workspace.editorAtTop = false
+    const wrapper = mountEditor({ note: null })
+
+    wrapper.find('.note-editor').element.dispatchEvent(new Event('scroll'))
+    await afterDebounce()
+
+    expect(workspace.editorAtTop).toBe(true)
+  })
+
+  it('resets the shared at-top flag when the editor unmounts', () => {
+    const wrapper = mountEditor()
+
+    workspace.editorAtTop = false
+    wrapper.unmount()
+
+    expect(workspace.editorAtTop).toBe(true)
   })
 })

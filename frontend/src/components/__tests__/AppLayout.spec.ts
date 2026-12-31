@@ -10,10 +10,11 @@ import { workspace } from '@/state/workspace'
 import type { NoteDetail, NoteSummary } from '@/api/notes'
 
 const push = vi.hoisted(() => vi.fn())
+const routeName = vi.hoisted(() => ({ current: 'graph' }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
-  useRoute: () => ({ name: 'graph' }),
+  useRoute: () => ({ name: routeName.current }),
 }))
 
 const RouterLinkStub = {
@@ -69,6 +70,8 @@ describe('AppLayout', () => {
     localStorage.clear()
     workspace.trail = []
     workspace.dirty = false
+    workspace.editorAtTop = true
+    routeName.current = 'graph'
     pinia = createPinia()
     setActivePinia(pinia)
   })
@@ -192,5 +195,39 @@ describe('AppLayout', () => {
     expect(drawerNav.exists()).toBe(true)
     expect(drawerNav.findAll('a').map((link) => link.text())).toEqual(NAV_LABELS)
     expect(wrapper.findAll('button').some((button) => button.text() === '退出登录')).toBe(true)
+  })
+
+  // jsdom 没有布局，也不跑媒体查询，所以这里只断言外壳交给样式表的两个钩子：
+  // 窄屏据此在笔记页之外丢弃状态栏、在笔记页把它淡出。
+  it('keeps the status bar on the notes page and drops it everywhere else on narrow screens', async () => {
+    await useAuthStore(pinia).initialize()
+    const other = mountLayout(pinia)
+    await flushPromises()
+
+    expect(other.find('footer.app-status').classes()).not.toContain('is-notes-page')
+
+    routeName.current = 'home'
+    const notesPage = mountLayout(pinia)
+    await flushPromises()
+
+    expect(notesPage.find('footer.app-status').classes()).toContain('is-notes-page')
+  })
+
+  it('marks the status bar as scrolled away while the editor is below the top', async () => {
+    await useAuthStore(pinia).initialize()
+    routeName.current = 'home'
+    const wrapper = mountLayout(pinia)
+    await flushPromises()
+    const status = wrapper.find('footer.app-status')
+
+    expect(status.classes()).not.toContain('is-away')
+
+    workspace.editorAtTop = false
+    await nextTick()
+    expect(status.classes()).toContain('is-away')
+
+    workspace.editorAtTop = true
+    await nextTick()
+    expect(status.classes()).not.toContain('is-away')
   })
 })

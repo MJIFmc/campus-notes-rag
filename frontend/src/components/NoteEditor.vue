@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MdEditor, MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { sanitizeHtml } from '@/utils/markdown'
+import { workspace } from '@/state/workspace'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
 
 const props = defineProps<{
@@ -118,22 +119,122 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleGlobalKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', handleGlobalKeydown))
+/* ── 窄屏（≤640px）：关掉 md-editor 页脚 ── */
+
+const NARROW_QUERY = '(max-width: 640px)'
+const isNarrow = ref(false)
+let narrowQuery: MediaQueryList | null = null
+
+function handleNarrowChange(event: MediaQueryListEvent) {
+  isNarrow.value = event.matches
+}
+
+/* ── 编辑区是否在顶端：外壳据此在窄屏淡入淡出状态栏 ── */
+
+/** 滚动停止后多久才重新判定，避免滚动过程中反复触发状态栏显隐。 */
+const AT_TOP_DEBOUNCE_MS = 150
+
+const rootRef = ref<HTMLElement | null>(null)
+let scrollTarget: HTMLElement | null = null
+let atTopTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * 当前模式下参与判定的滚动容器：分栏要求输入区与预览区都在顶端，
+ * 编辑只看输入区，预览看 NoteEditor 自己的滚动容器。
+ * 没有选中笔记或容器尚未挂载（加载中）时返回空数组，按「在顶端」处理。
+ */
+function scrollContainers(): HTMLElement[] {
+  const root = rootRef.value
+  if (!root || !props.note) return []
+  const selectors =
+    mode.value === 'preview'
+      ? ['.markdown-preview']
+      : mode.value === 'split'
+        ? ['.cm-scroller', '.md-editor-preview-wrapper']
+        : ['.cm-scroller']
+  return selectors
+    .map((selector) => root.querySelector<HTMLElement>(selector))
+    .filter((element): element is HTMLElement => element !== null)
+}
+
+function applyEditorAtTop() {
+  const atTop = scrollContainers().every((element) => element.scrollTop <= 0)
+  if (workspace.editorAtTop !== atTop) workspace.editorAtTop = atTop
+}
+
+function scheduleEditorAtTop() {
+  if (atTopTimer !== undefined) clearTimeout(atTopTimer)
+  atTopTimer = setTimeout(() => {
+    atTopTimer = undefined
+    applyEditorAtTop()
+  }, AT_TOP_DEBOUNCE_MS)
+}
+
+// `scroll` 不冒泡，捕获阶段才能在根节点上收到所有子容器的滚动事件。
+function handleEditorScroll() {
+  scheduleEditorAtTop()
+}
+
+// 切换笔记或模式会换掉滚动容器（模式变化时 MdEditor 整体重挂载），重新量一次。
+watch(
+  () => props.note,
+  async () => {
+    await nextTick()
+    applyEditorAtTop()
+  },
+)
+
+watch(mode, async () => {
+  await nextTick()
+  applyEditorAtTop()
+})
+
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeydown)
+
+  // jsdom 没有 matchMedia；缺失时按桌面处理，页脚保持默认。
+  if (typeof window.matchMedia === 'function') {
+    narrowQuery = window.matchMedia(NARROW_QUERY)
+    isNarrow.value = narrowQuery.matches
+    narrowQuery.addEventListener('change', handleNarrowChange)
+  }
+
+  scrollTarget = rootRef.value
+  scrollTarget?.addEventListener('scroll', handleEditorScroll, { capture: true, passive: true })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown)
+
+  narrowQuery?.removeEventListener('change', handleNarrowChange)
+  narrowQuery = null
+
+  scrollTarget?.removeEventListener('scroll', handleEditorScroll, { capture: true })
+  scrollTarget = null
+  if (atTopTimer !== undefined) clearTimeout(atTopTimer)
+  atTopTimer = undefined
+  // 离开笔记页后外壳不再需要这个标记，回到默认的「在顶端」。
+  workspace.editorAtTop = true
+})
 </script>
 
 <template>
-  <div class="note-editor">
+  <div ref="rootRef" class="note-editor">
     <template v-if="note">
       <header class="editor-header">
-        <el-input
-          v-model="title"
-          class="title-input"
-          placeholder="笔记标题"
-          maxlength="200"
-          clearable
-          :disabled="saving"
-        />
+        <div class="title-row">
+          <el-input
+            v-model="title"
+            class="title-input"
+            placeholder="笔记标题"
+            maxlength="200"
+            clearable
+            :disabled="saving"
+          />
+          <span v-if="workspace.dirty" class="title-dirty">
+            <i class="title-dirty-dot" aria-hidden="true"></i>未保存
+          </span>
+        </div>
 
         <div class="editor-toolbar">
           <el-select
@@ -213,6 +314,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleGlobalKeydown)
           :no-echarts="true"
           :preview="mode === 'split'"
           :disabled="saving"
+          :footers="isNarrow ? [] : undefined"
         />
       </div>
     </template>
@@ -241,6 +343,39 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleGlobalKeydown)
   gap: 10px;
   padding: 14px 18px 12px;
   border-bottom: 1px solid var(--cn-line);
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 状态栏在窄屏会淡出，「未保存」不能跟着丢：标题旁留一个不可点的极简标记。 */
+.title-dirty {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cn-amber);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.title-dirty-dot {
+  width: 7px;
+  height: 7px;
+  background: currentcolor;
+  border-radius: 50%;
 }
 
 .title-input :deep(.el-input__wrapper) {

@@ -47,6 +47,9 @@ const showUser = computed(() => Boolean(auth.user))
 
 const routeLabel = computed(() => navItems.find((item) => item.name === route.name)?.label ?? '')
 
+// 窄屏（≤640px）只有笔记页保留状态栏槽位，其余页面整条回收 30px。
+const isNotesPage = computed(() => route.name === 'home')
+
 const crumbs = computed(() => [routeLabel.value, ...workspace.trail].filter(Boolean))
 
 const statusNote = computed(() => notes.selectedNote)
@@ -177,7 +180,10 @@ onBeforeUnmount(() => {
       </main>
     </div>
 
-    <footer class="app-status">
+    <footer
+      class="app-status"
+      :class="{ 'is-notes-page': isNotesPage, 'is-away': !workspace.editorAtTop }"
+    >
       <span class="status-ok" :class="{ 'is-dirty': workspace.dirty }">
         <i class="status-dot" aria-hidden="true"></i>{{ workspace.dirty ? '未保存' : '已保存' }}
       </span>
@@ -549,6 +555,29 @@ onBeforeUnmount(() => {
 
   .app-cmdk span {
     display: none;
+  }
+
+  /*
+   * 手机没有 ⌘K / ⌘S 快捷键，字数与 md-editor 页脚重复，状态栏在这里没有用处。
+   * 笔记页之外整条不渲染，把 30px 还给内容区。
+   */
+  .app-status:not(.is-notes-page) {
+    display: none;
+  }
+
+  /*
+   * 笔记页保留 30px 槽位，只做淡入淡出：编辑区在顶端时出现，往下滑时让位，
+   * 内容高度不会跟着跳变。
+   */
+  .app-status.is-notes-page {
+    transition:
+      opacity 0.2s ease,
+      visibility 0.2s;
+  }
+
+  .app-status.is-notes-page.is-away {
+    visibility: hidden;
+    opacity: 0;
   }
 }
 </style>
