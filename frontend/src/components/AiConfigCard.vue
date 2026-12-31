@@ -474,6 +474,12 @@ onMounted(loadSettings)
   margin-left: auto;
 }
 
+/* 勾选框文案较长：Element Plus 的复选框默认不换行，窄屏会撑出卡片 */
+.ai-clear-key,
+.ai-clear-key :deep(.el-checkbox__label) {
+  white-space: normal;
+}
+
 .test-result {
   font-size: 12.5px;
   line-height: 1.6;

@@ -622,9 +622,17 @@ function jumpTo(id: string) {
 
 .dep-group {
   display: flex;
+  /*
+   * 窄屏下表格的最小内容宽度会超过可用宽度（未登录独立页在 320px 只有 260px），
+   * 由表格所在的分组自己横向滚动；页面与内容区仍然零横向滚动，长链接不会被裁掉。
+   * 分组不参与收缩（flex: 0 0 auto）：overflow-x 会把纵向一并变成滚动容器，
+   * 收缩后每个分组各自滚动，依赖列表就不再是页面里唯一的纵向滚动盒。
+   */
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  overflow-x: auto;
 }
 
 .dep-title {
