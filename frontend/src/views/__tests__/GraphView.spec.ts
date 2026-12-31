@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus, { ElMessage } from 'element-plus'
 import GraphView from '@/views/GraphView.vue'
+import { setTheme } from '@/state/theme'
 import type { GraphData } from '@/api/graph'
 
 const { getGraph, push, init } = vi.hoisted(() => ({
@@ -76,6 +77,8 @@ describe('GraphView', () => {
     init.mockReturnValue(chart)
     getGraph.mockResolvedValue(graph)
     vi.spyOn(ElMessage, 'error').mockReturnValue({ close: vi.fn() })
+    // 主题是模块级状态：每个用例从浅色开始。
+    setTheme('light')
   })
 
   it('waits for the graph before drawing anything', async () => {
@@ -200,5 +203,18 @@ describe('GraphView', () => {
     await flushPromises()
 
     expect(compactText(wrapper)).toContain('把鼠标移到节点上')
+  })
+
+  // 颜色在 setOption 时读 token，所以主题切换后必须重画。
+  it('redraws the chart when the theme changes', async () => {
+    mountView()
+    await flushPromises()
+    expect(chart.setOption).toHaveBeenCalledTimes(1)
+
+    setTheme('dark')
+    await flushPromises()
+
+    expect(chart.setOption).toHaveBeenCalledTimes(2)
+    expect(push).not.toHaveBeenCalled()
   })
 })

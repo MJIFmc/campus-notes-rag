@@ -1,9 +1,14 @@
 /*
  * Design tokens: the single source of truth for colour, shape, shadow and typography.
  *
- * This file must stay imported after `element-plus/theme-chalk/base.css` in
- * `main.ts`, otherwise the `:root` overrides below lose to the component library
- * defaults.
+ * This file must stay imported after `element-plus/theme-chalk/base.css` and
+ * `element-plus/theme-chalk/dark/css-vars.css` in `main.ts`: the `:root` block
+ * below overrides the library defaults, and the `html.dark` block at the bottom
+ * overrides the library's own dark variables (same `html.dark` selector, later
+ * in the bundle wins).
+ *
+ * Dark mode is nothing but that `html.dark` block: switching themes toggles the
+ * class on `<html>` (see `state/theme.ts`) and every colour below flips with it.
  */
 
 :root {
@@ -13,6 +18,10 @@
   --cn-surface-2: #f7f9fc;
   --cn-surface-3: #f1f4fa;
   --cn-line: #edf0f7;
+
+  /* 交互描边与分隔符（比 --cn-line 深一档） */
+  --cn-line-strong: #dfe4ee;
+  --cn-separator: #cbd5e1;
 
   /* 列表行状态与进度轨道 */
   --cn-row-hover: #f3f6fb;
@@ -76,4 +85,111 @@
   --el-fill-color-light: var(--cn-surface-2);
   --el-fill-color-blank: var(--cn-surface);
   --el-font-family: var(--cn-sans);
+}
+
+/*
+ * ── 深色一套 ──
+ *
+ * 只覆盖 token：切换主题 = 给 `<html>` 加 / 去 `dark` class（`state/theme.ts`，
+ * app 挂载前同步执行）。取值按 WCAG AA 挑过：
+ *   - 文字三级（--cn-ink / -2 / -3）在三种表面上都 ≥4.5:1；
+ *   - 强调色与语义色作为文字时 ≥4.5:1，控件描边（--el-border-color /
+ *     --cn-line-strong / --cn-separator）≥3:1；
+ *   - --cn-line、--cn-track 与各 surface 档位是装饰性分隔，不承担识别控件的职责。
+ *
+ * 强调色在深色下必须变浅才能当文字用，因此实心强调色控件（按钮、勾选框）上
+ * 库默认的白色前景只剩 ~2.4:1 —— 文末把它们的 --el-* 前景映射换成深色墨水。
+ */
+html.dark {
+  /* Canvas and surfaces */
+  --cn-canvas: #0b0f1a;
+  --cn-surface: #151c2c;
+  --cn-surface-2: #1c2539;
+  --cn-surface-3: #242f47;
+  --cn-line: #2f3b55;
+
+  /* 交互描边与分隔符 */
+  --cn-line-strong: #5b6a8a;
+  --cn-separator: #5b6a8a;
+
+  /* 列表行状态与进度轨道 */
+  --cn-row-hover: #1f293d;
+  --cn-row-selected: #253558;
+  --cn-track: #303d5c;
+
+  /* Text */
+  --cn-ink: #e9edf6;
+  --cn-ink-2: #a9b4c8;
+  --cn-ink-3: #96a4bc;
+
+  /* Accents: 浅一档的蓝 / 紫才能在深色表面上当文字用 */
+  --cn-blue: #6ea8ff;
+  --cn-blue-soft: rgba(110, 168, 255, 0.16);
+  --cn-purple: #a98bfa;
+  --cn-purple-soft: rgba(169, 139, 250, 0.16);
+  --cn-green: #4ade80;
+  --cn-red: #f87171;
+  --cn-amber: #fbbf24;
+
+  /* Shape and shadow：深色下阴影要更深一档才看得出来；--cn-grad 不变 */
+  --cn-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --cn-shadow-lg: 0 26px 60px -22px rgba(0, 0, 0, 0.72), 0 2px 6px rgba(0, 0, 0, 0.5);
+
+  /* ── Element Plus theme mapping ──
+   * 覆盖 `element-plus/theme-chalk/dark/css-vars.css` 的同名变量（同选择器、本文件
+   * 在其之后引入）。主色档位按「向深色表面混合」重算，与库深色的语义一致；
+   * light-5 / light-7 停在 ≥3:1，因为它们要当焦点环与 hover 描边用。 */
+  --el-color-primary: var(--cn-blue);
+  --el-color-primary-rgb: 110, 168, 255;
+  --el-color-primary-dark-2: #9ac2ff;
+  --el-color-primary-light-3: #537ec0;
+  --el-color-primary-light-5: #4a70ab;
+  --el-color-primary-light-7: #4669a0;
+  --el-color-primary-light-8: #273856;
+  --el-color-primary-light-9: #1e2a41;
+  --el-color-success: var(--cn-green);
+  --el-color-danger: var(--cn-red);
+  --el-color-warning: var(--cn-amber);
+  --el-bg-color: var(--cn-surface);
+  --el-bg-color-page: var(--cn-canvas);
+  --el-bg-color-overlay: var(--cn-surface);
+  --el-text-color-primary: var(--cn-ink);
+  --el-text-color-regular: #c6cfde;
+  --el-text-color-secondary: var(--cn-ink-2);
+  --el-text-color-placeholder: var(--cn-ink-3);
+  --el-border-color: #5b6a8a;
+  --el-border-color-light: var(--cn-line);
+  --el-border-color-lighter: var(--cn-line);
+  --el-border-color-extra-light: var(--cn-line);
+  /* 库深色自带的 --el-border-color-darker 是中性灰，与这套藏蓝不搭（上传拖拽区在用） */
+  --el-border-color-dark: var(--cn-line-strong);
+  --el-border-color-darker: var(--cn-line-strong);
+  --el-fill-color: var(--cn-surface-3);
+  --el-fill-color-light: var(--cn-surface-2);
+  --el-fill-color-lighter: var(--cn-surface-2);
+  --el-fill-color-dark: var(--cn-surface-3);
+  --el-fill-color-darker: var(--cn-line);
+  --el-fill-color-blank: var(--cn-surface);
+}
+
+/*
+ * 实心强调色控件：深色下强调色必须变浅才能当文字用，库写死的白色前景
+ * （--el-color-white）就只剩 ~2.4:1。这里只在按钮元素上把 --el-color-white 换成深色
+ * 墨水，不改组件结构与尺寸：
+ *   - 实心态的文字与 hover 文字随之变深（hover 底色是主色档位，仍 ≥4.5:1）；
+ *   - plain / text / link 的 hover 也会落到实心强调色底上，同样跟着变深；
+ *   - plain / link / dashed 的常态文字走 --el-color-primary 等强调色，不受影响。
+ * 禁用态仍是库深色自带的半透明白（禁用控件不要求对比度）。
+ */
+html.dark .el-button--primary,
+html.dark .el-button--success,
+html.dark .el-button--warning,
+html.dark .el-button--danger,
+html.dark .el-button--info {
+  --el-color-white: var(--cn-canvas);
+}
+
+/* 勾选框同理：勾选底色是主色，勾号改用深色墨水 */
+html.dark .el-checkbox__input.is-checked .el-checkbox__inner {
+  --el-checkbox-checked-icon-color: var(--cn-canvas);
 }

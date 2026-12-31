@@ -13,6 +13,7 @@ import type { AiChatSource } from '@/api/ai'
 import { toErrorMessage } from '@/utils/errors'
 import { sanitizeAiHtml } from '@/utils/markdown'
 import { formatScore } from '@/utils/score'
+import { theme } from '@/state/theme'
 
 interface ChatMessage {
   id: number
@@ -244,6 +245,7 @@ function handleOpenSettings() {
                     class="answer-markdown"
                     :model-value="message.content"
                     language="zh-CN"
+                    :theme="theme"
                     :sanitize="sanitizeAiHtml"
                     :no-echarts="true"
                   />

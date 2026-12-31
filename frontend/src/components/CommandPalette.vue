@@ -7,12 +7,15 @@ import {
   Document,
   Files,
   InfoFilled,
+  Moon,
   Plus,
   Search,
   Setting,
   Share,
+  Sunny,
 } from '@element-plus/icons-vue'
 import { useNotesStore } from '@/stores/notes'
+import { isDark, toggleTheme } from '@/state/theme'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
@@ -45,6 +48,14 @@ const commands = computed<PaletteItem[]>(() => [
   { id: 'files', group: '建议', label: '打开资料', icon: Files, run: () => go('files') },
   { id: 'settings', group: '建议', label: '打开设置', icon: Setting, run: () => go('settings') },
   { id: 'about', group: '建议', label: '打开关于', icon: InfoFilled, run: () => go('about') },
+  // 追加在最后：手机端顶栏整体隐藏，这是那里唯一的切换入口。
+  {
+    id: 'theme',
+    group: '建议',
+    label: '切换深色模式',
+    icon: isDark.value ? Sunny : Moon,
+    run: () => toggleTheme(),
+  },
 ])
 
 async function createNote() {
