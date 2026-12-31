@@ -378,6 +378,16 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 
+/*
+ * 桌面与平板（>640px）状态栏一直显示「未保存」，标题旁不需要重复；
+ * 只有手机档（状态栏会淡出）才需要这个标记。
+ */
+@media (min-width: 641px) {
+  .title-dirty {
+    display: none;
+  }
+}
+
 .title-input :deep(.el-input__wrapper) {
   padding: 0;
   background: transparent;
