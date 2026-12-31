@@ -80,3 +80,22 @@ body {
     padding: 12px 14px 8px;
   }
 }
+
+/*
+ * md-editor hides the native scrollbars of `.cm-scroller` and
+ * `.md-editor-preview-wrapper` and paints its own overlay instead
+ * (`.md-editor-custom-scrollbar__track` + `__thumb`), toggling it with an
+ * inline `style.display` — so the auto-hiding rules above never reach it, and
+ * the input area asks for an always-visible track.
+ *
+ * Phones scroll by touch and have no use for a draggable thumb, so the overlay
+ * is dropped there. `!important` is required to beat the library's inline
+ * style. Only the track is hidden: `.md-editor-custom-scrollbar` itself is the
+ * wrapper that holds the editor, and the track is an absolutely positioned
+ * overlay, so nothing about the layout changes.
+ */
+@media (max-width: 640px) {
+  .md-editor-custom-scrollbar__track {
+    display: none !important;
+  }
+}
