@@ -289,4 +289,19 @@ watch(query, () => {
   background: var(--cn-surface-2);
   border-top: 1px solid var(--cn-line);
 }
+
+/*
+ * 手机（≤640px）：118px 的顶部留白在矮屏上会把面板底部挤出屏幕，所以改成随视口
+ * 高度的 8vh，并让遮罩自身可滚；手机没有键盘，页脚的按键提示不再需要。
+ */
+@media (max-width: 640px) {
+  .cn-mask {
+    padding-top: 8vh;
+    overflow-y: auto;
+  }
+
+  .cn-palette-foot {
+    display: none;
+  }
+}
 </style>

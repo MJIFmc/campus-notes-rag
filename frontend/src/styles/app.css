@@ -99,3 +99,66 @@ body {
     display: none !important;
   }
 }
+
+/*
+ * Phones (≤640px) go full-bleed.
+ *
+ * The shell frames every page as "canvas + card", which costs horizontal space
+ * on a 320-390px screen: `.app-body` adds 8px of padding and an 8px gap, and
+ * each page panel adds a 16px radius, a shadow and a hairline border. Dropping
+ * all of it lets the content reach both screen edges.
+ *
+ * Every shell page is covered here, in one place, so the same override is not
+ * copied into six views. Two details make it work:
+ *
+ * - The panel rules live in each view's scoped stylesheet (`.x-main[data-v-…]`),
+ *   which outranks a bare class selector and is injected after `app.css`, so the
+ *   declarations below need `!important` to win.
+ * - Everything is scoped to `.app-body`, the shell element. The anonymous
+ *   `/about` page reuses `.about-main` outside the shell and must keep its
+ *   centred card.
+ */
+@media (max-width: 640px) {
+  .app-body {
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+
+  .app-body .explorer-panel,
+  .app-body .note-editor-panel,
+  .app-body .side-panel,
+  .app-body .graph-main,
+  .app-body .graph-side,
+  .app-body .chat-main,
+  .app-body .chat-side,
+  .app-body .search-main,
+  .app-body .search-side,
+  .app-body .files-main,
+  .app-body .files-side,
+  .app-body .settings-main,
+  .app-body .settings-side,
+  .app-body .about-main,
+  .app-body .about-side {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
+/*
+ * Phones (≤640px): the two floating buttons own the top-right corner
+ * (12–56px from the top, 96px + 12px margin from the right edge), so page
+ * headers that put their actions there need the same 56px of clearance the
+ * notes page already gives its explorer bar.
+ *
+ * Settings is the one that breaks without it: at 390px 「重建全部索引」 sits
+ * entirely under the search button and cannot be tapped. Chat's 「清空对话」
+ * loses its right third the same way. The head rules live in each view's
+ * scoped stylesheet, so `!important` is needed here as well.
+ */
+@media (max-width: 640px) {
+  .app-body .settings-head,
+  .app-body .chat-head {
+    padding-top: 56px !important;
+  }
+}

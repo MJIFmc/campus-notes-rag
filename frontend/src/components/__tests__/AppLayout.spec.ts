@@ -197,6 +197,30 @@ describe('AppLayout', () => {
     expect(wrapper.findAll('button').some((button) => button.text() === '退出登录')).toBe(true)
   })
 
+  // 悬浮按钮在 640px 以上由样式表隐藏，jsdom 跑不了媒体查询，所以这里只断言它们
+  // 存在，并且仍然只是打开现有的命令面板与导航抽屉。
+  it('opens the command palette and the drawer from the floating buttons', async () => {
+    await useAuthStore(pinia).initialize()
+    const wrapper = mountLayout(pinia)
+    await flushPromises()
+
+    const floating = wrapper.findAll('button.floating-action')
+    expect(floating.map((button) => button.attributes('aria-label'))).toEqual([
+      '打开命令面板',
+      '打开导航',
+    ])
+
+    const [search, nav] = floating
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await search!.trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+
+    await nav!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('nav[aria-label="移动端导航"]').exists()).toBe(true)
+  })
+
   // jsdom 没有布局，也不跑媒体查询，所以这里只断言外壳交给样式表的两个钩子：
   // 窄屏据此在笔记页之外丢弃状态栏、在笔记页把它淡出。
   it('keeps the status bar on the notes page and drops it everywhere else on narrow screens', async () => {

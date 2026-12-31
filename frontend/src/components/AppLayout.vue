@@ -160,6 +160,27 @@ onBeforeUnmount(() => {
       />
     </header>
 
+    <!--
+      手机端（≤640px）整条顶栏隐藏，搜索与导航改由这两个悬浮按钮提供；样式表在
+      640px 以上把它们 `display: none`，桌面与平板的顶栏保持原样。
+    -->
+    <button
+      type="button"
+      class="floating-action is-search"
+      aria-label="打开命令面板"
+      @click="paletteOpen = true"
+    >
+      <el-icon><Search /></el-icon>
+    </button>
+    <button
+      type="button"
+      class="floating-action is-nav"
+      aria-label="打开导航"
+      @click="drawerOpen = true"
+    >
+      <el-icon><Menu /></el-icon>
+    </button>
+
     <div class="app-body">
       <nav class="app-rail" aria-label="主导航">
         <RouterLink
@@ -390,6 +411,38 @@ onBeforeUnmount(() => {
   margin-left: auto;
 }
 
+/* ── 手机悬浮按钮：搜索（左）/ 导航（右） ── */
+.floating-action {
+  position: fixed;
+  top: 12px;
+  z-index: 1200;
+  display: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 18px;
+  color: var(--cn-ink-2);
+  cursor: pointer;
+  background: color-mix(in srgb, var(--cn-surface) 88%, transparent);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: var(--cn-shadow-lg);
+}
+
+/* 导航贴右上角，搜索在它左边，两颗之间留 8px */
+.floating-action.is-nav {
+  right: 12px;
+}
+
+.floating-action.is-search {
+  right: 64px;
+}
+
+.floating-action:hover {
+  color: var(--cn-ink);
+}
+
 /* ── 主体：图标栏卡片 + 内容区 ── */
 .app-body {
   display: flex;
@@ -548,13 +601,16 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 640px) {
+  /*
+   * 搜索与导航改成悬浮按钮后，顶栏里剩下的品牌标、「校园笔记」、⌘K 徽标、面包屑
+   * 与用户区（后两者在 ≤900px 本来就已隐藏）都不再需要，整条顶栏直接回收 52px。
+   */
   .app-header {
-    gap: 10px;
-    padding: 0 12px;
+    display: none;
   }
 
-  .app-cmdk span {
-    display: none;
+  .floating-action {
+    display: grid;
   }
 
   /*

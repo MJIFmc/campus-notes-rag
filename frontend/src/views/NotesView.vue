@@ -786,4 +786,14 @@ onBeforeUnmount(() => {
     display: flex;
   }
 }
+
+/*
+ * 手机（≤640px）：右上角两颗悬浮按钮占住 12–56px，笔记列表条让出这段高度，
+ * 「笔记列表」与当前笔记标题才不会被按钮盖住。
+ */
+@media (max-width: 640px) {
+  .mobile-explorer-bar {
+    padding-top: 56px;
+  }
+}
 </style>
