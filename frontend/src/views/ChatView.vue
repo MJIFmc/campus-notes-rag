@@ -448,6 +448,8 @@ function handleOpenSettings() {
 }
 
 .user-bubble {
+  /* max-width 是含内边距的整块宽度：默认 content-box 会让气泡比消息列宽出一圈内边距 */
+  box-sizing: border-box;
   max-width: 62%;
   padding: 10px 14px;
   font-size: 13.5px;
@@ -460,6 +462,7 @@ function handleOpenSettings() {
 }
 
 .assistant-bubble {
+  box-sizing: border-box;
   max-width: 78%;
   min-width: 0;
   padding: 12px 16px;
@@ -492,7 +495,8 @@ function handleOpenSettings() {
 }
 
 .source-chip {
-  max-width: 280px;
+  /* 窄屏下气泡比 280px 窄：上限同时受容器约束，避免来源标签被裁掉 */
+  max-width: min(280px, 100%);
   cursor: pointer;
   --el-tag-bg-color: var(--cn-purple-soft);
   --el-tag-border-color: transparent;

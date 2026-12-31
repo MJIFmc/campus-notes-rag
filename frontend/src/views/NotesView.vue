@@ -529,20 +529,27 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .notes-workspace {
+  /*
+   * 列宽随窗口自适应：宽屏保持设计稿宽度（树 300px / 侧栏 268px），窗口收窄时平滑变窄。
+   * 侧栏的取值与其它页面一致；笔记树多给 20px 下限，保证文件夹名还有可读的宽度。
+   */
+  --notes-tree-width: clamp(220px, 22vw, 300px);
+  --notes-side-width: clamp(200px, 22vw, 268px);
+
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: 300px minmax(0, 1fr) 268px;
+  grid-template-columns: var(--notes-tree-width) minmax(0, 1fr) var(--notes-side-width);
   gap: 8px;
   min-height: 0;
   overflow: hidden;
 }
 
 .notes-workspace.is-no-explorer {
-  grid-template-columns: minmax(0, 1fr) 268px;
+  grid-template-columns: minmax(0, 1fr) var(--notes-side-width);
 }
 
 .notes-workspace.is-no-side {
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: var(--notes-tree-width) minmax(0, 1fr);
 }
 
 .notes-workspace.is-no-explorer.is-no-side {
@@ -739,7 +746,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1180px) {
   .notes-workspace {
-    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-columns: var(--notes-tree-width) minmax(0, 1fr);
   }
 
   /* 侧栏在这里已经隐藏，收起笔记树后不能再留出它的轨道 */

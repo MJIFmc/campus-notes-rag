@@ -589,4 +589,18 @@ onBeforeUnmount(() => {
     overflow-y: auto;
   }
 }
+
+/*
+ * 窄屏兜底：≤640px 时 AI 表单与 RAG 配置都变成单列，同样的按钮会被主区的
+ * overflow: hidden 裁掉。与其它页面（结果列表 / 资料表格 / 依赖列表）一致，
+ * 把最后一块——AI 配置卡——变成主区里唯一的滚动容器，内容区本身仍然零滚动。
+ * 只在上面的矮视口兜底不生效时接管，避免出现两层滚动条。
+ */
+@media (max-width: 640px) and (min-height: 701px) {
+  .settings-body :deep(.ai-config) {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
 </style>
