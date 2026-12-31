@@ -144,3 +144,21 @@ body {
     box-shadow: none !important;
   }
 }
+
+/*
+ * Phones (≤640px): the two floating buttons own the top-right corner
+ * (12–56px from the top, 96px + 12px margin from the right edge), so page
+ * headers that put their actions there need the same 56px of clearance the
+ * notes page already gives its explorer bar.
+ *
+ * Settings is the one that breaks without it: at 390px 「重建全部索引」 sits
+ * entirely under the search button and cannot be tapped. Chat's 「清空对话」
+ * loses its right third the same way. The head rules live in each view's
+ * scoped stylesheet, so `!important` is needed here as well.
+ */
+@media (max-width: 640px) {
+  .app-body .settings-head,
+  .app-body .chat-head {
+    padding-top: 56px !important;
+  }
+}
