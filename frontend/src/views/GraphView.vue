@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import AppLayout from '@/components/AppLayout.vue'
@@ -13,6 +13,7 @@ import type { TooltipComponentOption } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { getGraph } from '@/api/graph'
 import type { GraphData } from '@/api/graph'
+import { isDark } from '@/state/theme'
 import { toErrorMessage } from '@/utils/errors'
 import {
   buildGraphLinks,
@@ -72,6 +73,7 @@ function buildOption(data: GraphData): GraphOption {
   const blue = readToken('--cn-blue')
   const purple = readToken('--cn-purple')
   const surface = readToken('--cn-surface')
+  const line = readToken('--cn-line')
   const ink = readToken('--cn-ink')
   const inkMuted = readToken('--cn-ink-2')
   const inkFaint = readToken('--cn-ink-3')
@@ -80,6 +82,10 @@ function buildOption(data: GraphData): GraphOption {
     tooltip: {
       trigger: 'item',
       confine: true,
+      // ECharts 默认是浅色浮层，深色下要跟着 token 走。
+      backgroundColor: surface,
+      borderColor: line,
+      textStyle: { color: ink },
       formatter: (params: unknown) => formatGraphTooltip(params as GraphTooltipParams, data),
     },
     series: [
@@ -163,6 +169,13 @@ function handleChartHover(params: ECElementEvent) {
 function handleResize() {
   chart.value?.resize()
 }
+
+// 颜色是 setOption 时读 token 得到的，主题切换后必须重画一次（节点 / 连线 / 标签 /
+// tooltip 才会跟着换）。`state/theme` 先落 `dark` class 再改响应式状态，所以这里读到的
+// 计算样式已经是新的。
+watch(isDark, () => {
+  chart.value?.setOption(buildOption(graph.value))
+})
 
 function renderChart() {
   if (!chartContainer.value || chart.value) return

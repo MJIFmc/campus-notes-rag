@@ -4,6 +4,7 @@ import { nextTick } from 'vue'
 import ElementPlus, { ElSelect } from 'element-plus'
 import NoteEditor from '@/components/NoteEditor.vue'
 import { workspace } from '@/state/workspace'
+import { setTheme } from '@/state/theme'
 import { sanitizeHtml } from '@/utils/markdown'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
 
@@ -15,6 +16,7 @@ vi.mock('md-editor-v3', async () => {
       props: {
         modelValue: { type: String, default: '' },
         language: { type: String, default: '' },
+        theme: { type: String, default: 'light' },
         sanitize: { type: Function, default: undefined },
         noMermaid: { type: Boolean, default: false },
         noEcharts: { type: Boolean, default: false },
@@ -44,6 +46,7 @@ vi.mock('md-editor-v3', async () => {
       props: {
         modelValue: { type: String, default: '' },
         language: { type: String, default: '' },
+        theme: { type: String, default: 'light' },
         sanitize: { type: Function, default: undefined },
         noMermaid: { type: Boolean, default: false },
         noEcharts: { type: Boolean, default: false },
@@ -147,6 +150,8 @@ describe('NoteEditor', () => {
     workspace.editorAtTop = true
     // jsdom leaves `matchMedia` undefined; keep it that way unless a test stubs it.
     Reflect.deleteProperty(window, 'matchMedia')
+    // 主题是模块级状态：每个用例从浅色开始。
+    setTheme('light')
   })
 
   it('renders the note title, content, folder and tags', () => {
@@ -481,6 +486,18 @@ describe('NoteEditor', () => {
     await nextTick()
 
     expect(wrapper.find('.title-dirty').exists()).toBe(false)
+  })
+
+  it('passes the current theme to the editor and the preview', async () => {
+    const wrapper = mountEditor()
+    expect(wrapper.findComponent({ name: 'MdEditor' }).props('theme')).toBe('light')
+
+    setTheme('dark')
+    await nextTick()
+    expect(wrapper.findComponent({ name: 'MdEditor' }).props('theme')).toBe('dark')
+
+    await wrapper.findAll('.editor-mode button')[2]!.trigger('click')
+    expect(wrapper.findComponent({ name: 'MdPreview' }).props('theme')).toBe('dark')
   })
 
   it('drops the md-editor footers on narrow screens and keeps them on desktop', async () => {

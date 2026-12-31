@@ -4,6 +4,7 @@ import { MdEditor, MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { sanitizeHtml } from '@/utils/markdown'
 import { workspace } from '@/state/workspace'
+import { theme } from '@/state/theme'
 import type { Folder, NoteDetail, Tag } from '@/api/notes'
 
 const props = defineProps<{
@@ -301,6 +302,7 @@ onBeforeUnmount(() => {
           class="markdown-editor markdown-preview"
           :model-value="contentMd"
           language="zh-CN"
+          :theme="theme"
           :sanitize="sanitizeHtml"
           :no-echarts="true"
         />
@@ -310,6 +312,7 @@ onBeforeUnmount(() => {
           v-model="contentMd"
           class="markdown-editor"
           language="zh-CN"
+          :theme="theme"
           :sanitize="sanitizeHtml"
           :no-echarts="true"
           :preview="mode === 'split'"

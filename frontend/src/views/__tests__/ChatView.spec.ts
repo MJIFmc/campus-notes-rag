@@ -20,6 +20,7 @@ vi.mock('md-editor-v3', async () => {
       name: 'MdPreview',
       props: {
         modelValue: { type: String, default: '' },
+        theme: { type: String, default: 'light' },
       },
       setup(props) {
         return () => h('div', { class: 'md-preview-stub' }, props.modelValue)

@@ -4,6 +4,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import CommandPalette from '@/components/CommandPalette.vue'
 import { createNote as createNoteApi, getNote, listNotes } from '@/api/notes'
 import { useNotesStore } from '@/stores/notes'
+import { THEME_STORAGE_KEY, initTheme } from '@/state/theme'
 import type { NoteDetail, NoteSummary } from '@/api/notes'
 
 const push = vi.hoisted(() => vi.fn())
@@ -129,6 +130,9 @@ describe('CommandPalette', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     useNotesStore(pinia).notes = [limitNote, integralNote]
+    // 主题是模块级状态：每个用例从「未持久化 + 浅色」开始。
+    localStorage.removeItem(THEME_STORAGE_KEY)
+    initTheme()
   })
 
   it('renders nothing until it is opened, then focuses the input', async () => {
@@ -176,6 +180,7 @@ describe('CommandPalette', () => {
       '打开资料',
       '打开设置',
       '打开关于',
+      '切换深色模式',
     ]) {
       expect(text).toContain(label)
     }
@@ -183,6 +188,20 @@ describe('CommandPalette', () => {
     expect(text).toContain('最近笔记')
     expect(text).toContain('极限与连续')
     expect(text).toContain('不定积分')
+  })
+
+  it('switches the theme from its command and persists the choice', async () => {
+    const wrapper = await openPalette(pinia)
+
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    clickItem('切换深色模式')
+    await flushPromises()
+
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+    expect(push).not.toHaveBeenCalled()
+    expect(lastCloseEvent(wrapper)).toEqual([false])
   })
 
   it('filters commands by label and notes by title', async () => {

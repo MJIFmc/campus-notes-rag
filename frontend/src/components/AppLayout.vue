@@ -8,13 +8,16 @@ import {
   Files,
   InfoFilled,
   Menu,
+  Moon,
   Search,
   Setting,
   Share,
+  Sunny,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import { workspace } from '@/state/workspace'
+import { isDark, toggleTheme } from '@/state/theme'
 import CommandPalette from '@/components/CommandPalette.vue'
 
 defineProps<{ fluid?: boolean }>()
@@ -145,6 +148,10 @@ onBeforeUnmount(() => {
         <span class="app-username" :title="auth.user?.username">{{ auth.user?.username }}</span>
         <span class="app-online" aria-hidden="true"></span>
         <span class="app-role">{{ auth.user?.role }}</span>
+        <!-- 桌面便捷入口；手机端顶栏整体隐藏，切换走命令面板的同名命令 -->
+        <button type="button" class="app-theme" aria-label="切换深色模式" @click="toggleTheme">
+          <el-icon><component :is="isDark ? Sunny : Moon" /></el-icon>
+        </button>
         <button type="button" class="app-logout" @click="handleLogout">退出</button>
       </div>
       <div v-else-if="initialized" class="app-user">
@@ -306,7 +313,7 @@ onBeforeUnmount(() => {
 
 .app-crumbs i {
   font-style: normal;
-  color: #cbd5e1;
+  color: var(--cn-separator);
 }
 
 .app-crumbs b {
@@ -335,7 +342,7 @@ onBeforeUnmount(() => {
 
 .app-cmdk:hover {
   color: var(--cn-ink-2);
-  border-color: #dfe4ee;
+  border-color: var(--cn-line-strong);
 }
 
 .app-cmdk kbd {
@@ -390,6 +397,25 @@ onBeforeUnmount(() => {
   color: var(--cn-ink-2);
   background: var(--cn-surface-3);
   border-radius: var(--cn-r-pill);
+}
+
+.app-theme {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 15px;
+  color: var(--cn-ink-2);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+}
+
+.app-theme:hover {
+  color: var(--cn-ink);
+  background: var(--cn-surface-3);
 }
 
 .app-logout {

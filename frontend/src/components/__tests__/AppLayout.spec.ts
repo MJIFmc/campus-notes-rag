@@ -7,6 +7,7 @@ import AppLayout from '@/components/AppLayout.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import { workspace } from '@/state/workspace'
+import { THEME_STORAGE_KEY, initTheme } from '@/state/theme'
 import type { NoteDetail, NoteSummary } from '@/api/notes'
 
 const push = vi.hoisted(() => vi.fn())
@@ -74,6 +75,8 @@ describe('AppLayout', () => {
     routeName.current = 'graph'
     pinia = createPinia()
     setActivePinia(pinia)
+    // 主题是模块级状态：每个用例从「未持久化 + 浅色」开始。
+    initTheme()
   })
 
   it('renders every navigation entry in the icon rail and marks the current route', async () => {
@@ -149,6 +152,25 @@ describe('AppLayout', () => {
     const buttons = wrapper.find('header').findAll('button')
     expect(buttons.some((button) => button.text() === '登录')).toBe(true)
     expect(buttons.some((button) => button.text() === '退出')).toBe(false)
+  })
+
+  it('switches the theme from the header user area', async () => {
+    const auth = useAuthStore(pinia)
+    auth.user = { userId: '2', username: 'alice', role: 'STUDENT' }
+    const wrapper = mountLayout(pinia)
+    await flushPromises()
+
+    const toggle = wrapper.find('header .app-user button[aria-label="切换深色模式"]')
+    expect(toggle.exists()).toBe(true)
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+    await toggle.trigger('click')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+
+    await toggle.trigger('click')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
   })
 
   it('reflects the editor dirty flag in the status bar', async () => {
