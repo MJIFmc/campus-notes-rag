@@ -1,0 +1,162 @@
+{
+  "firefox-search-320x932": {
+    "input": {
+      "left": 14,
+      "top": 89.19999694824219,
+      "right": 306,
+      "bottom": 129.1999969482422
+    },
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "insideInput": true,
+      "palette": false
+    }
+  },
+  "firefox-files-320x932": {
+    "subtitle": {
+      "left": 96,
+      "top": 60.100006103515625,
+      "right": 278,
+      "bottom": 80.10000610351562
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "firefox-graph-320x932": {
+    "canvas": {
+      "left": 14,
+      "top": 89.19999694824219,
+      "right": 306,
+      "bottom": 917.9999847412109
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "firefox-search-390x932": {
+    "input": {
+      "left": 14,
+      "top": 89.19999694824219,
+      "right": 376,
+      "bottom": 129.1999969482422
+    },
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "insideInput": true,
+      "palette": false
+    }
+  },
+  "firefox-files-390x932": {
+    "subtitle": {
+      "left": 96,
+      "top": 60.100006103515625,
+      "right": 278,
+      "bottom": 80.10000610351562
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "firefox-graph-390x932": {
+    "canvas": {
+      "left": 14,
+      "top": 89.19999694824219,
+      "right": 376,
+      "bottom": 917.9999847412109
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "webkit-search-320x932": {
+    "input": {
+      "left": 14,
+      "top": 89.1875,
+      "right": 306,
+      "bottom": 129.1875
+    },
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "insideInput": true,
+      "palette": false
+    }
+  },
+  "webkit-files-320x932": {
+    "subtitle": {
+      "left": 96,
+      "top": 61.59375,
+      "right": 278.015625,
+      "bottom": 80.59375
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "webkit-graph-320x932": {
+    "canvas": {
+      "left": 14,
+      "top": 89.1875,
+      "right": 306,
+      "bottom": 918
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "webkit-search-390x932": {
+    "input": {
+      "left": 14,
+      "top": 89.1875,
+      "right": 376,
+      "bottom": 129.1875
+    },
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "insideInput": true,
+      "palette": false
+    }
+  },
+  "webkit-files-390x932": {
+    "subtitle": {
+      "left": 96,
+      "top": 61.59375,
+      "right": 278.015625,
+      "bottom": 80.59375
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "webkit-graph-390x932": {
+    "canvas": {
+      "left": 14,
+      "top": 89.1875,
+      "right": 376,
+      "bottom": 918
+    },
+    "overlaps": [
+      0,
+      0
+    ]
+  }
+}
