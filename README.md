@@ -11,6 +11,8 @@
 ![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
+<img src="doc/banner/banner.svg" alt="校园笔记：双链笔记、知识图谱、语义检索、AI 问答" width="100%">
+
 基于 RAG 与双向链接笔记的校园个人知识管理系统。把课程笔记、资料和双链整理在一处，再用语义检索和 AI 问答把笔记里的内容问出来。
 
 前后端分离：后端是 Spring Boot 3 单体，前端是 Vue 3 单页应用，数据存 MySQL，向量化用本机 Ollama，AI 问答调用 OpenAI 兼容接口的大模型服务（DeepSeek / 智谱 GLM）。面向在校学生，一人一套账号，数据互相隔离；单机部署，没有管理后台。
