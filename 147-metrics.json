@@ -1,0 +1,370 @@
+{
+  "search-320x932": {
+    "input": {
+      "x": 14,
+      "y": 89.2,
+      "w": 292,
+      "h": 40,
+      "right": 306,
+      "bottom": 129.2
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 212,
+        "y": 12,
+        "right": 256,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 264,
+        "y": 12,
+        "right": 308,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "x": 294,
+      "y": 97.1875,
+      "active": "el-input__inner",
+      "insideInput": true,
+      "paletteOpen": false,
+      "paletteMask": false
+    }
+  },
+  "search-360x932": {
+    "input": {
+      "x": 14,
+      "y": 89.2,
+      "w": 332,
+      "h": 40,
+      "right": 346,
+      "bottom": 129.2
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 252,
+        "y": 12,
+        "right": 296,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 304,
+        "y": 12,
+        "right": 348,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "x": 334,
+      "y": 97.1875,
+      "active": "el-input__inner",
+      "insideInput": true,
+      "paletteOpen": false,
+      "paletteMask": false
+    }
+  },
+  "search-375x932": {
+    "input": {
+      "x": 14,
+      "y": 89.2,
+      "w": 347,
+      "h": 40,
+      "right": 361,
+      "bottom": 129.2
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 267,
+        "y": 12,
+        "right": 311,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 319,
+        "y": 12,
+        "right": 363,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "x": 349,
+      "y": 97.1875,
+      "active": "el-input__inner",
+      "insideInput": true,
+      "paletteOpen": false,
+      "paletteMask": false
+    }
+  },
+  "search-390x932": {
+    "input": {
+      "x": 14,
+      "y": 89.2,
+      "w": 362,
+      "h": 40,
+      "right": 376,
+      "bottom": 129.2
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 282,
+        "y": 12,
+        "right": 326,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 334,
+        "y": 12,
+        "right": 378,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "x": 364,
+      "y": 97.1875,
+      "active": "el-input__inner",
+      "insideInput": true,
+      "paletteOpen": false,
+      "paletteMask": false
+    }
+  },
+  "search-430x932": {
+    "input": {
+      "x": 14,
+      "y": 89.2,
+      "w": 402,
+      "h": 40,
+      "right": 416,
+      "bottom": 129.2
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 322,
+        "y": 12,
+        "right": 366,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 374,
+        "y": 12,
+        "right": 418,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ],
+    "click": {
+      "x": 404,
+      "y": 97.1875,
+      "active": "el-input__inner",
+      "insideInput": true,
+      "paletteOpen": false,
+      "paletteMask": false
+    }
+  },
+  "files-320x932": {
+    "subtitle": {
+      "x": 96,
+      "y": 61,
+      "w": 182,
+      "h": 19,
+      "right": 278,
+      "bottom": 80
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 212,
+        "y": 12,
+        "right": 256,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 264,
+        "y": 12,
+        "right": 308,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "files-360x932": {
+    "subtitle": {
+      "x": 96,
+      "y": 61,
+      "w": 182,
+      "h": 19,
+      "right": 278,
+      "bottom": 80
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 252,
+        "y": 12,
+        "right": 296,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 304,
+        "y": 12,
+        "right": 348,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "files-390x932": {
+    "subtitle": {
+      "x": 96,
+      "y": 61,
+      "w": 182,
+      "h": 19,
+      "right": 278,
+      "bottom": 80
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 282,
+        "y": 12,
+        "right": 326,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 334,
+        "y": 12,
+        "right": 378,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "graph-320x932": {
+    "canvas": {
+      "x": 14,
+      "y": 89.2,
+      "w": 292,
+      "h": 828.8,
+      "right": 306,
+      "bottom": 918
+    },
+    "subtitle": {
+      "x": 96,
+      "y": 61,
+      "w": 117.1,
+      "h": 19,
+      "right": 213.1,
+      "bottom": 80
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 212,
+        "y": 12,
+        "right": 256,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 264,
+        "y": 12,
+        "right": 308,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "graph-390x932": {
+    "canvas": {
+      "x": 14,
+      "y": 89.2,
+      "w": 362,
+      "h": 828.8,
+      "right": 376,
+      "bottom": 918
+    },
+    "subtitle": {
+      "x": 96,
+      "y": 61,
+      "w": 117.1,
+      "h": 19,
+      "right": 213.1,
+      "bottom": 80
+    },
+    "fabs": [
+      {
+        "cls": "floating-action is-search",
+        "x": 282,
+        "y": 12,
+        "right": 326,
+        "bottom": 56
+      },
+      {
+        "cls": "floating-action is-nav",
+        "x": 334,
+        "y": 12,
+        "right": 378,
+        "bottom": 56
+      }
+    ],
+    "overlaps": [
+      0,
+      0
+    ]
+  },
+  "settings-390x932": {
+    "headTop": 0,
+    "headPaddingTop": "56px",
+    "actionsTop": 56,
+    "actionsBottom": 88
+  },
+  "chat-390x932": {
+    "headTop": 0,
+    "headPaddingTop": "56px",
+    "actionsTop": 58.59375,
+    "actionsBottom": 78.59375
+  }
+}
